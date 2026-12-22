@@ -181,7 +181,7 @@ app.whenReady().then(() => {
     let xml;
     try { xml = await requestFeedText(parsedUrl); }
     catch (error) { throw new Error("Could not connect to feed: " + (error.message || String(error))); }
-    if (!/<(?:[\\w.-]+:)?(?:rss|feed|rdf:RDF)\\b/i.test(xml.slice(0, 5000))) throw new Error("This URL did not return a recognizable RSS or Atom feed.");
+    if (!/<(?:[\w.-]+:)?(?:rss|feed|rdf:RDF)\b/i.test(xml.slice(0, 5000))) throw new Error("This URL did not return a recognizable RSS or Atom feed.");
     const items = parseFeed(xml);
     if (!items.length) throw new Error("The feed was recognized, but no usable entries with links were found.");
     const insert = db.prepare("INSERT OR IGNORE INTO source_items (source_id,title,url,description,published_at) VALUES (?,?,?,?,?)");
@@ -267,7 +267,9 @@ app.whenReady().then(() => {
     return { deleted: result.changes > 0 };
   });
   scheduleCollection();
-  setTimeout(() => { collectAllActiveFeeds("startup").catch(() => {}); }, 5000);
+  if (readAutomationSettings().auto_collect) {
+    setTimeout(() => { collectAllActiveFeeds("startup").catch(() => {}); }, 5000);
+  }
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
