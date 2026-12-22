@@ -318,7 +318,7 @@ function formatSrtTime(totalSeconds) {
 function splitNarrationChunks(text, maxChars = 5500) {
   const chunks=[];
   let current="";
-  const sentences=String(text || "").match(/[^။.!?\n]+[။.!?]?|\n+/g) || [];
+  const sentences=String(text || "").match(/[^။.!?\n]+[။.!?။]?|\n+/g) || [];
   for (const raw of sentences) {
     let part=raw.trim();
     if (!part) continue;
@@ -676,13 +676,14 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("projects:audio:generate", async (_event, payload) => {
     const projectId = Number(payload?.projectId);
-    const scriptText = buildNarrationText(payload?.scriptText || "");
+    const sourceScriptText = String(payload?.scriptText || "").trim();
+    const scriptText = buildNarrationText(sourceScriptText);
     const voice = String(payload?.voice || "shoon");
     if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
     const project = db.prepare("SELECT title FROM projects WHERE id=?").get(projectId);
     if (!project) throw new Error("Project not found.");
     if (!scriptText) throw new Error("Save or generate a Myanmar recap script before generating narration.");
-    if (scriptText.length > 100000) throw new Error("Narration script is too long.");
+    if (sourceScriptText.length > 100000) throw new Error("Narration script is too long.");
     if (!["shoon","thazin","ko-banyar","htet-myat"].includes(voice)) throw new Error("Invalid Nara voice.");
     const modelDir = path.resolve(process.env.NARA_MODEL_DIR || path.join(app.getPath("userData"),"models","nara-mini-v1"));
     const synthScript = path.join(modelDir,"synthesize.py");
@@ -720,7 +721,7 @@ app.whenReady().then(() => {
       try { fs.rmSync(tempDir,{recursive:true,force:true}); } catch {}
     }
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,audio_path,audio_voice,audio_generated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)
-      ON CONFLICT(project_id) DO UPDATE SET audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,scriptText,outputPath,voice);
+      ON CONFLICT(project_id) DO UPDATE SET audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,sourceScriptText,outputPath,voice);
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
     return {canceled:false,audio_path:outputPath,audio_voice:voice};
   });
