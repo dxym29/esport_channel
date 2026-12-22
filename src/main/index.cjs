@@ -34,7 +34,8 @@ function parseFeed(xml) {
     };
   }).filter(item => item.url && /^https?:\/\//i.test(item.url));
 }
-\nfunction initializeDatabase() {
+
+function initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
   db = new Database(path.join(dataDir, "cs2-recap-studio.sqlite"));
@@ -130,7 +131,8 @@ app.whenReady().then(() => {
     db.prepare("UPDATE sources SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(Number(id));
     return { fetched: items.length, added, duplicates: items.length - added };
   });
-\n  ipcMain.handle("sources:open-external", async (_event, rawUrl) => {
+
+  ipcMain.handle("sources:open-external", async (_event, rawUrl) => {
     const parsed = new URL(String(rawUrl || ""));
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only HTTP and HTTPS links can be opened.");
     await shell.openExternal(parsed.toString());
