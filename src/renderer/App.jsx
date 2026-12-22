@@ -266,7 +266,8 @@ export default function App() {
     try {
       const result=await window.studio.searchProjectVideoSources(selectedProject.id);
       setVideoSources(result.items||[]);
-      setVideoSourceMessage("CS2 Content အမျိုးအစား "+Number(result.categories_searched||0)+" မျိုး (Highlights, Clutch/Ace, WTF, Fails, Player Moments) ကို ရှာဖွေခဲ့သည်။ "+Number(result.found||0)+" clips တွေ့ရှိခဲ့သည်။"+(result.cache_hits?" · "+result.cache_hits+" မျိုးကို 12 နာရီ Cache မှ ပြန်သုံးထားသည်":"")+(result.failed?" · "+result.failed+" ရှာဖွေမှု မအောင်မြင်":""));
+      if(result.project_stories)setProjectStories(result.project_stories);
+      setVideoSourceMessage("CS2 Moment အမျိုးအစား "+Number(result.categories_searched||0)+" မျိုး (Clutch/Ace, Best Plays, Comebacks, WTF, Fails, Player Reactions, Tournament Highlights) ကို ရှာဖွေခဲ့သည်။ "+Number(result.found||0)+" video candidates တွေ့ရှိပြီး Project ထဲ "+Number(result.added_to_project||0)+" ခု ထည့်ထားသည်။"+(result.cache_hits?" · "+result.cache_hits+" မျိုးကို 12 နာရီ Cache မှ ပြန်သုံးထားသည်":"")+(result.failed?" · "+result.failed+" ရှာဖွေမှု မအောင်မြင်":""));
     } catch(err) {setVideoSourceMessage(err.message||"Video source discovery failed.");}
     finally {setVideoSourceBusy(false);}
   }
@@ -331,26 +332,35 @@ export default function App() {
   async function autoProduceProject() {
     if(!selectedProject || autoProduceBusy) return;
     if(!projectStories.length){setAutoProduceMessage("Project ထဲမှာ ထုတ်လုပ်မယ့် Story မရှိသေးပါ။");return;}
-    setAutoProduceBusy(true);setAutoProduceMessage("1/5 · Gemini နဲ့ မြန်မာ Recap Script ထုတ်နေသည်…");
+    setAutoProduceBusy(true);setAutoProduceMessage("1/6 · CS2 Moment တွေကို အလိုအလျောက်ရှာဖွေနေသည်…");
     setScriptMessage("");setNarrationMessage("");setRenderMessage("");setRenderPath("");
     try{
+      try{
+        const discovery=await window.studio.searchProjectVideoSources(selectedProject.id);
+        setVideoSources(discovery.items||[]);
+        if(discovery.project_stories)setProjectStories(discovery.project_stories);
+        setVideoSourceMessage("Moment Discovery · "+Number(discovery.found||0)+" candidates · Project ထဲ "+Number(discovery.added_to_project||0)+" ခု အသစ်ထည့်ပြီးပါပြီ။");
+      }catch(discoveryError){
+        setVideoSourceMessage("Moment search မရရှိသေးပါ — "+(discoveryError.message||"YouTube discovery unavailable")+" · ရှိပြီးသား သတင်းများနဲ့ ဆက်ထုတ်လုပ်မယ်။");
+      }
+      setAutoProduceMessage("2/6 · Gemini နဲ့ News + Moment မြန်မာ Recap Script ထုတ်နေသည်…");
       const generated=await window.studio.generateProjectScript(selectedProject.id);
       const scriptText=String(generated.script_text||"").trim();
       if(!scriptText)throw new Error("Gemini က အသုံးပြုနိုင်တဲ့ Script မထုတ်ပေးခဲ့ပါ။");
       setProjectScript(scriptText);
       try{setScriptSources(JSON.parse(generated.sources_json||"[]"));}catch{setScriptSources([]);}
       if(!projectVisuals.length){
-        setAutoProduceMessage("2/5 · မူရင်း Myanmar Editorial Visual Cards ဖန်တီးနေသည်…");
+        setAutoProduceMessage("3/6 · မူရင်း Myanmar Editorial Visual Cards ဖန်တီးနေသည်…");
         const cards=await window.studio.generateProjectVisualCards(selectedProject.id);
         setProjectVisuals(cards||[]);
       }
-      setAutoProduceMessage("3/5 · Nara Voice နဲ့ WAV + အသံအချိန်ကိုက် Subtitle ထုတ်နေသည်…");
+      setAutoProduceMessage("4/6 · Nara Voice နဲ့ WAV + အသံအချိန်ကိုက် Subtitle ထုတ်နေသည်…");
       const audio=await window.studio.generateProjectAudio({projectId:selectedProject.id,scriptText,voice:narrationVoice,autoSave:true});
       if(audio.canceled||!audio.audio_path)throw new Error("Narration ထုတ်လုပ်မှုကို ပယ်ဖျက်လိုက်ပါတယ်။");
       setNarrationPath(audio.audio_path);
       setSubtitleSrt(audio.subtitle_srt||"");
       setSubtitleMessage("Nara WAV တကယ့်ကြာချိန်အပေါ် အခြေခံပြီး Subtitle ကို အလိုအလျောက်ချိန်ညှိပြီးပါပြီ။");
-      setAutoProduceMessage("4/5 · Story အစီအစဉ်အတိုင်း Scene စီပြီး Auto Edit / MP4 Render လုပ်နေသည်…");
+      setAutoProduceMessage("5/6 · News + Moment အစီအစဉ်အတိုင်း Scene စီပြီး Auto Edit / MP4 Render လုပ်နေသည်…");
       const arranged=await window.studio.arrangeProjectVisualsByStory(selectedProject.id);
       setProjectVisuals(arranged||[]);
       const rendered=await window.studio.renderProjectVideo({projectId:selectedProject.id,subtitleSrt:audio.subtitle_srt||"",autoSave:true});
@@ -358,7 +368,7 @@ export default function App() {
       setRenderPath(rendered.output_path);
       setRenderMessage("MP4 render ပြီးပါပြီ · "+Number(rendered.video_count||0)+" video clips · "+Number(rendered.image_count||0)+" still images · "+Math.round(Number(rendered.duration_seconds||0))+" seconds.");
       setQcApproved(false);
-      setAutoProduceMessage("5/5 · Recap MP4 အဆင်သင့်ဖြစ်ပါပြီ။ နောက်ဆုံး QC စစ်ဆေးပြီးမှ Upload လုပ်နိုင်ပါတယ်။");
+      setAutoProduceMessage("6/6 · News + Moment Recap MP4 အဆင်သင့်ဖြစ်ပါပြီ။ နောက်ဆုံး QC စစ်ဆေးပြီးမှ Upload လုပ်နိုင်ပါတယ်။");
     }catch(err){
       setAutoProduceMessage("Auto Produce ရပ်သွားသည် — "+(err.message||"Unknown error"));
     }finally{setAutoProduceBusy(false);}
@@ -557,10 +567,10 @@ export default function App() {
                 <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Auto-generated Myanmar editorial cards can fill an empty timeline; imported gameplay/media remains optional.</small></div><div className="script-actions"><button className="primary-button small" disabled={autoProduceBusy || scriptBusy || narrationBusy || renderBusy || visualBusy || !projectStories.length} onClick={autoProduceProject}>{autoProduceBusy ? "Producing…" : "Auto Produce Recap"}</button><button className="secondary-button" disabled={autoProduceBusy || visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
                 {autoProduceMessage && <p className="story-analysis-message">{autoProduceMessage}</p>}
                 <div className="video-source-discovery">
-                  <div className="subtitle-heading"><div><b>CS2 Content Discovery</b><small>သတင်းတစ်ခုတည်းကို မမှီခိုဘဲ Match Highlights, Clutch/Ace, WTF Moments, Fails/Whiffs နဲ့ Player/Community Moments တွေကို သီးခြားရှာဖွေမယ်။</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching CS2 content…" : "Find CS2 content"}</button></div>
+                  <div className="subtitle-heading"><div><b>CS2 Moment & Video Discovery</b><small>သတင်း RSS နဲ့ သီးခြားစီ Gameplay Clutch/Ace, Best Plays, Comebacks, WTF, Fails, Player Reactions နဲ့ Tournament Highlights တွေကို ရှာပြီး Project ထဲ အလိုအလျောက်ထည့်မယ်။</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching moments…" : "Find CS2 moments"}</button></div>
                   {videoSourceMessage && <p className="story-analysis-message">{videoSourceMessage}</p>}
                   {videoSources.length>0 && <div className="video-source-results">{videoSources.map(item=><div className="video-source-result" key={item.video_id}>{item.thumbnail_url && <img src={item.thumbnail_url} alt="" loading="lazy"/>}<div><b>{item.title}</b><small>{item.content_type||item.story_title} · {item.channel_title} · {item.license}</small><small>{item.description}</small><button className="text-button" onClick={()=>window.studio.openExternal(item.url)}>Open source ↗</button></div></div>)}</div>}
-                  <p className="narration-note">Search results တွေကို 12 နာရီ Cache လုပ်ထားလို့ ထပ်နှိပ်တိုင်း API quota မကုန်စေပါ။ YouTube က CC filter ပေးထားတာတောင် License အထောက်အထား ထပ်စစ်ရမယ်။ General results တွေက RIGHTS UNVERIFIED ဖြစ်ပြီး ခွင့်ပြုချက်မရမချင်း Final Video ထဲ အလိုအလျောက်မထည့်ပါ။</p>
+                  <p className="narration-note">Moment search ကို 12 နာရီ Cache လုပ်ထားတယ်။ Search metadata ကိုသာ အသုံးပြုပြီး Video ကို မကြည့်ရသေးတဲ့အတွက် title/description ပြင်ပက gameplay အဖြစ်အပျက်တွေကို Script က မခန့်မှန်းစေရ။ အမှန်တကယ် play sequence၊ timestamp နဲ့ player action သိဖို့ နောက်အဆင့်မှာ clip analysis ထပ်ချိတ်ရမယ်။</p>
                 </div>
                 {visualMessage && <p className="story-analysis-message">{visualMessage}</p>}
                 <div className="video-visual-list">{projectVisuals.length ? projectVisuals.map((visual,index) => <div className="video-visual-item" key={visual.id}><span>{String(index+1).padStart(2,"0")}</span><b title={visual.original_name}>{visual.media_type === "video" ? "▶ " : "▧ "}{visual.original_name}</b><label className="timeline-time-field">Story<select data-story-id defaultValue={visual.story_candidate_id == null ? "" : String(visual.story_candidate_id)} disabled={visualBusy || renderBusy}><option value="">Unassigned</option>{projectStories.map(story => <option key={story.id} value={story.id}>{story.selection_rank}. {story.title}</option>)}</select></label><label className="timeline-time-field">Transition<select data-transition-type defaultValue={visual.transition_type || "cut"} disabled={visualBusy || renderBusy}><option value="cut">Cut</option><option value="fade">Fade through black</option></select></label><label className="timeline-time-field">Start (s)<input data-timing-start type="number" min="0" max="86400" step="0.1" defaultValue={Number(visual.start_seconds || 0)} disabled={visualBusy || renderBusy || visual.media_type !== "video"} title="Video source in-point in seconds" /></label><label className="timeline-time-field">Duration (s)<input data-timing-duration type="number" min="0" max="86400" step="0.1" defaultValue={Number(visual.duration_seconds || 0)} disabled={visualBusy || renderBusy} title="0 means automatically divide remaining narration time" /></label><button className="text-button" disabled={visualBusy || renderBusy} onClick={event => saveProjectVisualTiming(visual.id,event)}>Save scene</button><button className="text-button" disabled={visualBusy || renderBusy || index===0} onClick={() => moveProjectVisual(visual.id,"up")}>↑</button><button className="text-button" disabled={visualBusy || renderBusy || index===projectVisuals.length-1} onClick={() => moveProjectVisual(visual.id,"down")}>↓</button><button className="text-button" disabled={visualBusy || renderBusy} onClick={() => removeProjectVisual(visual.id)}>Remove</button></div>) : <p className="project-story-empty">No timeline media imported. Add owned or licensed CS2 clips and images.</p>}</div>
