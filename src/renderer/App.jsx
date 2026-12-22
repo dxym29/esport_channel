@@ -42,6 +42,9 @@ export default function App() {
   const [qcApproved, setQcApproved] = useState(false);
   const [qcMessage, setQcMessage] = useState("");
   const [qcBusy, setQcBusy] = useState(false);
+  const [publishMeta,setPublishMeta] = useState({title:"",description:"",tags:[],privacy_status:"private"});
+  const [publishMessage,setPublishMessage] = useState("");
+  const [publishBusy,setPublishBusy] = useState(false);
   const [scriptBusy, setScriptBusy] = useState(false);
   const [scriptMessage, setScriptMessage] = useState("");
   const [selectionMessage, setSelectionMessage] = useState("");
@@ -157,6 +160,9 @@ export default function App() {
       const savedScript = await window.studio.getProjectScript(project.id);
       setProjectVisuals(await window.studio.listProjectVisuals(project.id));
       setRenderPath(savedScript?.video_path || "");
+      const publishMeta = await window.studio.getProjectPublishMetadata(project.id);
+      setPublishMeta({...publishMeta,tags:publishMeta.tags || []});
+      setPublishMessage("");
       const qc = await window.studio.getProjectQC(project.id);
       setQcChecks(qc.checks || {facts:false,narration:false,subtitles:false,visuals:false,rights:false,full_playback:false});
       setQcApproved(Boolean(qc.approved));
@@ -305,6 +311,16 @@ export default function App() {
     } catch (err) { setRenderMessage(err.message || "Video render failed."); }
     finally { setRenderBusy(false); }
   }
+  async function savePublishMetadata() {
+    if (!selectedProject) return;
+    setPublishBusy(true); setPublishMessage("");
+    try {
+      const saved = await window.studio.saveProjectPublishMetadata({projectId:selectedProject.id,...publishMeta});
+      setPublishMeta(saved);
+      setPublishMessage("YouTube metadata draft ကို Local SQLite ထဲတွင် သိမ်းပြီးပါပြီ။");
+    } catch (err) { setPublishMessage(err.message || "Could not save publishing metadata."); }
+    finally { setPublishBusy(false); }
+  }
   async function saveProjectQC() {
     if (!selectedProject) return;
     setQcBusy(true); setQcMessage("");
@@ -449,6 +465,16 @@ export default function App() {
                  <div className="script-actions"><button className="secondary-button" disabled={qcBusy} onClick={saveProjectQC}>Save QC checklist</button><button className="primary-button small" disabled={qcBusy || !renderPath || !Object.values(qcChecks).every(Boolean)} onClick={approveProjectQC}>Approve final MP4</button></div>
                  {qcMessage && <p className="story-analysis-message">{qcMessage}</p>}
                  <p className="narration-note">Approval သည် လက်ရှိ MP4 အတွက်သာ ဖြစ်သည်။ ဤအဆင့်တွင် YouTube upload/publish မလုပ်ပါ။</p>
+               </div>
+               <div className="publish-panel">
+                 <div className="subtitle-heading"><div><b>YouTube publishing · Metadata draft</b><small>QC အတည်ပြုပြီးသော MP4 အတွက်သာ နောက်ပိုင်း upload လုပ်နိုင်မည်။ အခု metadata ကိုသာ ပြင်ဆင်သိမ်းဆည်းမည်။</small></div><span className="qc-state">DRAFT</span></div>
+                 <label className="publish-field">Video title <input maxLength={100} value={publishMeta.title} onChange={event=>setPublishMeta(current=>({...current,title:event.target.value}))} placeholder="CS2 Weekly Recap — ..." /></label>
+                 <label className="publish-field">Description <textarea rows={5} maxLength={5000} value={publishMeta.description} onChange={event=>setPublishMeta(current=>({...current,description:event.target.value}))} placeholder="ဒီ recap ထဲမှာ ပါဝင်တဲ့ သတင်းများ၊ source links နှင့် credits..." /></label>
+                 <label className="publish-field">Tags <input value={(publishMeta.tags || []).join(", ")} onChange={event=>setPublishMeta(current=>({...current,tags:event.target.value.split(",").map(tag=>tag.trim()).filter(Boolean).slice(0,30)}))} placeholder="Counter-Strike 2, CS2, esports" /></label>
+                 <label className="publish-field">Visibility <select value={publishMeta.privacy_status} onChange={event=>setPublishMeta(current=>({...current,privacy_status:event.target.value}))}><option value="private">Private (default)</option><option value="unlisted">Unlisted</option></select></label>
+                 <div className="script-actions"><button className="secondary-button" disabled={publishBusy || !publishMeta.title.trim()} onClick={savePublishMetadata}>{publishBusy ? "Saving…" : "Save metadata draft"}</button></div>
+                 {publishMessage && <p className="story-analysis-message">{publishMessage}</p>}
+                 <p className="narration-note">Upload မလုပ်သေးပါ။ Public visibility မပါဝင်သေးပါ။ နောက်တစ်ဆင့်တွင် Google OAuth ချိတ်ဆက်ပြီး QC-approved MP4 ကိုသာ Upload လုပ်မည်။</p>
                </div>
               <p className="script-disclaimer">ဒီဇာတ်ညွှန်းကို Gemini က ရင်းမြစ်စာသားများအပေါ် အခြေခံပြီး ရေးသားထားခြင်းဖြစ်သည်။ Score၊ ရလဒ်၊ quote၊ roster နှင့် player အချက်အလက်များကို မူရင်းရင်းမြစ်များနှင့် ထပ်မံစစ်ဆေးပြီးမှ အသုံးပြုပါ။</p>
             </div>
