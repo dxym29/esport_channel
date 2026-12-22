@@ -288,9 +288,10 @@ app.whenReady().then(() => {
   `).all(Number(id)));
   ipcMain.handle("projects:create-from-stories", (_event, payload) => {
     const cleanTitle = String(payload?.title || "").trim();
-    const ids = [...new Set((Array.isArray(payload?.storyIds) ? payload.storyIds : []).map(Number).filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 20);
+    const ids = [...new Set((Array.isArray(payload?.storyIds) ? payload.storyIds : []).map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
     if (!cleanTitle) throw new Error("Project title is required.");
     if (!ids.length) throw new Error("Select at least one story.");
+    if (ids.length > 20) throw new Error("A recap project can contain at most 20 stories.");
     const placeholders = ids.map(() => "?").join(",");
     const eligible = db.prepare("SELECT id FROM story_candidates WHERE id IN ("+placeholders+") AND relevance IN ('relevant','review')").all(...ids);
     if (eligible.length !== ids.length) throw new Error("One or more selected stories are no longer eligible. Refresh the story list.");
