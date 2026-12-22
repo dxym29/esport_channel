@@ -26,6 +26,8 @@ export default function App() {
   const [projectStories, setProjectStories] = useState([]);
   const [projectScript, setProjectScript] = useState("");
   const [scriptSources, setScriptSources] = useState([]);
+  const [subtitleSrt, setSubtitleSrt] = useState("");
+  const [subtitleMessage, setSubtitleMessage] = useState("");
   const [scriptBusy, setScriptBusy] = useState(false);
   const [scriptMessage, setScriptMessage] = useState("");
   const [selectionMessage, setSelectionMessage] = useState("");
@@ -140,6 +142,8 @@ export default function App() {
       setProjectStories(await window.studio.listProjectStories(project.id));
       const savedScript = await window.studio.getProjectScript(project.id);
       setProjectScript(savedScript?.script_text || "");
+      setSubtitleSrt(savedScript?.subtitle_srt || "");
+      setSubtitleMessage("");
       try { setScriptSources(JSON.parse(savedScript?.sources_json || "[]")); } catch { setScriptSources([]); }
       setScriptMessage("");
       setPage("Project Workspace");
@@ -165,6 +169,24 @@ export default function App() {
       setScriptMessage("Script ကို local database ထဲ သိမ်းပြီးပါပြီ။");
     } catch (err) { setScriptMessage(err.message || "Could not save script."); }
     finally { setScriptBusy(false); }
+  }
+
+  async function generateProjectSubtitles() {
+    if (!selectedProject) return;
+    setScriptBusy(true); setSubtitleMessage("");
+    try {
+      const result = await window.studio.generateProjectSubtitles({ projectId:selectedProject.id,scriptText:projectScript });
+      setSubtitleSrt(result.subtitle_srt || "");
+      setSubtitleMessage("ခန့်မှန်းအချိန်နဲ့ subtitle cue " + result.cue_count + " ခု ဖန်တီးပြီးပါပြီ။ Voice နဲ့ ထပ်ချိန်ညှိရန်လိုပါသေးတယ်။");
+    } catch (err) { setSubtitleMessage(err.message || "Subtitle generation failed."); }
+    finally { setScriptBusy(false); }
+  }
+  async function exportProjectSubtitles() {
+    if (!selectedProject || !subtitleSrt.trim()) return;
+    try {
+      const result = await window.studio.exportProjectSubtitles({ projectId:selectedProject.id,subtitleSrt });
+      setSubtitleMessage(result.canceled ? "Export ကို ပယ်ဖျက်လိုက်ပါတယ်။" : "SRT subtitle file ကို export လုပ်ပြီးပါပြီ။");
+    } catch (err) { setSubtitleMessage(err.message || "Subtitle export failed."); }
   }
 
   async function createProject(event) {
@@ -238,6 +260,11 @@ export default function App() {
               <div className="panel-heading"><div><h2>Myanmar recap script</h2><p>Template-based first draft from the selected stories and saved source notes.</p></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectStories.length} onClick={generateProjectScript}>{scriptBusy ? "Working…" : "Generate draft"}</button><button className="primary-button small" disabled={scriptBusy || !projectScript.trim()} onClick={saveProjectScript}>Save edits</button></div></div>
               {scriptMessage && <p className="story-analysis-message">{scriptMessage}</p>}
               <textarea className="script-editor" value={projectScript} onChange={event => setProjectScript(event.target.value)} placeholder="Generate a draft from the selected stories. You can edit it here and save manually." />
+              <div className="subtitle-workspace">
+                <div className="subtitle-heading"><div><b>Myanmar subtitles · SRT</b><small>Estimated timing from text length. Re-sync after voice generation.</small></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectScript.trim()} onClick={generateProjectSubtitles}>Generate subtitles</button><button className="primary-button small" disabled={!subtitleSrt.trim()} onClick={exportProjectSubtitles}>Export .srt</button></div></div>
+                {subtitleMessage && <p className="story-analysis-message">{subtitleMessage}</p>}
+                <textarea className="subtitle-editor" value={subtitleSrt} onChange={event => setSubtitleSrt(event.target.value)} placeholder="Generate subtitles from your edited Myanmar script." />
+              </div>
               <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
               <p className="script-disclaimer">ဒီ draft သည် အလိုအလျောက်ဖွဲ့စည်းထားသော အခြေခံမူကြမ်းသာဖြစ်သည်။ Score၊ ရလဒ်၊ quote သို့မဟုတ် player အချက်အလက်များကို အတည်ပြုပြီးမှ narration နှင့် video ထဲသို့ ထည့်ပါ။</p>
             </div>
