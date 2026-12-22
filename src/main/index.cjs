@@ -1429,10 +1429,20 @@ app.whenReady().then(() => {
       const args=["-hide_banner","-y"];
       visuals.forEach((v,i)=>{if((v.media_type||"image")==="video")args.push("-stream_loop","-1","-i",v.file_path);else args.push("-loop","1","-framerate","30","-t",String(durations[i]),"-i",v.file_path);});
       args.push("-i",script.audio_path);
-      const graph=visuals.map((v,i)=>{const st=(v.media_type||"image")==="video"?Math.max(0,Number(v.start_seconds||0)):0;return "["+i+":v]trim=start="+st.toFixed(3)+":duration="+durations[i].toFixed(6)+",setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30[v"+i+"]";});
+      const graph=visuals.map((v,i)=>{
+        const st=(v.media_type||"image")==="video"?Math.max(0,Number(v.start_seconds||0)):0;
+        let chain="["+i+":v]trim=start="+st.toFixed(3)+":duration="+durations[i].toFixed(6)+",setpts=PTS-STARTPTS";
+        if((v.media_type||"image")==="image"){
+          chain+=",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,zoompan=z='min(zoom+0.00035,1.04)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d="+Math.max(1,Math.round(durations[i]*30))+":s=1920x1080:fps=30";
+        }else{
+          chain+=",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30";
+        }
+        chain+=",eq=contrast=1.025:saturation=1.04:brightness=0.002,setsar=1,fps=30,format=yuv420p[v"+i+"]";
+        return chain;
+      });
       graph.push(visuals.map((v,i)=>"[v"+i+"]").join("")+"concat=n="+visuals.length+":v=1:a=0[full]");
       graph.push("[full]trim=start="+start.toFixed(3)+":duration="+clip.toFixed(3)+",setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,subtitles=filename=short.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=22,Outline=2,Shadow=0,MarginV=100'[vout]");
-      args.push("-filter_complex",graph.join(";"),"-map","[vout]","-map",visuals.length+":a:0","-af","atrim=start="+start.toFixed(3)+":duration="+clip.toFixed(3)+",asetpts=PTS-STARTPTS","-t",clip.toFixed(3),"-c:v","libx264","-preset","veryfast","-threads","4","-crf","25","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-ar","48000","-movflags","+faststart",output);
+      args.push("-filter_complex",graph.join(";"),"-map","[vout]","-map",visuals.length+":a:0","-af","atrim=start="+start.toFixed(3)+":duration="+clip.toFixed(3)+",asetpts=PTS-STARTPTS","-t",clip.toFixed(3),"-c:v","libx264","-preset","veryfast","-threads","4","-crf","25","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-ar","48000","-map_metadata","-1","-movflags","+faststart",output);
       await runChildProcess(ffmpeg,args,{cwd:temp,timeoutMs:4*60*60*1000});
       if(!fs.existsSync(output)||fs.statSync(output).size<50000) throw new Error("FFmpeg did not produce a valid Short MP4.");
       return {canceled:false,output_path:output,start_seconds:start,duration_seconds:clip,width:1080,height:1920};
