@@ -107,7 +107,13 @@ function extractArticleText(html) {
   return { title, text: text.slice(0, 16000) };
 }
 
-function cleanRecapSourceText(value) {
+function cleanRecapSourceText(value, articleTitle = "") {
+  let input = String(value || "");
+  const normalizedTitle = String(articleTitle || "").replace(/\\s+/g, " ").trim();
+  if (normalizedTitle) {
+    const position = input.toLowerCase().lastIndexOf(normalizedTitle.toLowerCase());
+    if (position >= 0) input = input.slice(position + normalizedTitle.length);
+  }
   const noise = [
     /^\d{1,2}:\d{2}$/,
     /^best of \d+$/i,
@@ -386,11 +392,11 @@ app.whenReady().then(() => {
         fetched:Boolean(row.article_text),published_at:row.published_at || "",fetch_error:row.article_fetch_error || "" });
       const sourceNames = [...new Set(evidence.map(row => row.source_name).filter(Boolean))];
       const rankedEvidence = [...evidence].sort((a,b) => (String(b.article_text || "").length - String(a.article_text || "").length));
-      const usable = rankedEvidence.find(row => cleanRecapSourceText(row.article_text).length >= 180)
-        || rankedEvidence.find(row => cleanRecapSourceText(row.description).length >= 100)
+      const usable = rankedEvidence.find(row => cleanRecapSourceText(row.article_text,row.article_title || row.title).length >= 180)
+        || rankedEvidence.find(row => cleanRecapSourceText(row.description,row.title).length >= 100)
         || rankedEvidence[0];
       const rawContext = usable?.article_text || usable?.description || story.description || "";
-      const context = cleanRecapSourceText(rawContext).slice(0,2600);
+      const context = cleanRecapSourceText(rawContext,usable?.article_title || usable?.title || story.title).slice(0,2600);
       const hasFullArticle = Boolean(usable?.article_text);
       const qualityNote = context.length < 180
         ? "အကြောင်းအရာမလုံလောက်သေးပါ။ ဒီသတင်းကို အဓိက Recap ထဲ မထည့်မီ မူရင်းသတင်းကို ထပ်မံရှာဖွေပါ။"
