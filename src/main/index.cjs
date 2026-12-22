@@ -1197,6 +1197,56 @@ app.whenReady().then(() => {
       return { canceled: false, output_path: outputPath, duration_seconds: duration, timeline_duration_seconds: timelineDuration, visual_count: visuals.length, video_count: visuals.filter(item => item.media_type === "video").length, image_count: visuals.filter(item => (item.media_type || "image") === "image").length };
     } finally { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
   });
+  ipcMain.handle("projects:shorts:render", async (_event, payload) => {
+    const projectId=Number(payload?.projectId), start=Number(payload?.startSeconds), clip=Number(payload?.durationSeconds);
+    if(!Number.isSafeInteger(projectId)||projectId<1) throw new Error("Invalid project.");
+    if(!Number.isFinite(start)||start<0||!Number.isFinite(clip)||clip<5||clip>180) throw new Error("Short must be 5–180 seconds and start at zero or later.");
+    const project=db.prepare("SELECT title FROM projects WHERE id=?").get(projectId);
+    if(!project) throw new Error("Project not found.");
+    const script=db.prepare("SELECT audio_path,subtitle_srt FROM project_scripts WHERE project_id=?").get(projectId);
+    if(!script?.audio_path||!fs.existsSync(script.audio_path)) throw new Error("Generate narration WAV first.");
+    const srt=String(payload?.subtitleSrt??script.subtitle_srt??"").replace(/\r/g,"");
+    if(!srt.trim()) throw new Error("Generate or save Myanmar subtitles first.");
+    const visuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
+    if(!visuals.length) throw new Error("Import timeline media first.");
+    for(const v of visuals) if(!fs.existsSync(v.file_path)) throw new Error("Missing media: "+v.original_name);
+    const audioDuration=readWavDuration(script.audio_path);
+    const fixed=visuals.reduce((n,v)=>n+Math.max(0,Number(v.duration_seconds||0)),0);
+    const autoCount=visuals.filter(v=>!(Number(v.duration_seconds||0)>0)).length;
+    if(fixed>audioDuration+0.05||(!autoCount&&Math.abs(fixed-audioDuration)>0.05)||(autoCount&&fixed>=audioDuration-0.05)) throw new Error("Timeline durations must match narration; use Auto duration where needed.");
+    const autoDuration=autoCount?(audioDuration-fixed)/autoCount:0;
+    const durations=visuals.map(v=>Number(v.duration_seconds||0)>0?Number(v.duration_seconds):autoDuration);
+    const total=durations.reduce((n,v)=>n+v,0);
+    if(start+clip>Math.min(audioDuration,total)+0.05) throw new Error("Selected Short range extends beyond the narration/timeline.");
+    const ffmpeg=String(process.env.FFMPEG_PATH||"ffmpeg").trim().replace(/^"|"$/g,"");
+    await runChildProcess(ffmpeg,["-hide_banner","-version"],{timeoutMs:15000});
+    const filterCheck=await runChildProcess(ffmpeg,["-hide_banner","-filters"],{timeoutMs:15000});
+    if(!/\bsubtitles\b/.test(filterCheck.stdout+filterCheck.stderr)) throw new Error("FFmpeg needs the subtitles/libass filter.");
+    const encoderCheck=await runChildProcess(ffmpeg,["-hide_banner","-encoders"],{timeoutMs:15000});
+    if(!/\blibx264\b/.test(encoderCheck.stdout+encoderCheck.stderr)) throw new Error("FFmpeg needs libx264.");
+    const safeName=String(project.title||"CS2-Recap").replace(/[<>:"/\\|?*]+/g,"-").slice(0,80);
+    const save=await dialog.showSaveDialog(mainWindow,{title:"Render vertical CS2 Short",defaultPath:safeName+"-Short.mp4",filters:[{name:"MP4 video",extensions:["mp4"]}]});
+    if(save.canceled||!save.filePath) return {canceled:true};
+    const output=path.resolve(save.filePath),temp=fs.mkdtempSync(path.join(app.getPath("temp"),"cs2-short-"));
+    try {
+      const parseTime=value=>{const m=String(value).match(/^(\d{2}):(\d{2}):(\d{2}),(\d{3})$/);return m?((+m[1]*3600 + +m[2]*60 + +m[3])*1000 + +m[4]):null;};
+      const fmt=ms=>{ms=Math.max(0,Math.round(ms));const h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),s=Math.floor(ms%60000/1000),z=ms%1000;return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")+","+String(z).padStart(3,"0");};
+      const from=start*1000,to=(start+clip)*1000, shifted=[];
+      for(const block of srt.split(/\n\s*\n/)){const lines=block.split("\n"),i=lines.findIndex(x=>x.includes("-->"));if(i<0)continue;const p=lines[i].split("-->");if(p.length!==2)continue;const b=parseTime(p[0].trim()),e=parseTime(p[1].trim());if(b===null||e===null||e<=from||b>=to)continue;lines[i]=fmt(Math.max(0,b-from))+" --> "+fmt(Math.min(to,e)-from);shifted.push(lines.join("\n"));}
+      if(!shifted.length) throw new Error("No subtitle lines in the selected Short range.");
+      fs.writeFileSync(path.join(temp,"short.srt"),shifted.join("\n\n")+"\n","utf8");
+      const args=["-hide_banner","-y"];
+      visuals.forEach((v,i)=>{if((v.media_type||"image")==="video")args.push("-stream_loop","-1","-i",v.file_path);else args.push("-loop","1","-framerate","30","-t",String(durations[i]),"-i",v.file_path);});
+      args.push("-i",script.audio_path);
+      const graph=visuals.map((v,i)=>{const st=(v.media_type||"image")==="video"?Math.max(0,Number(v.start_seconds||0)):0;return "["+i+":v]trim=start="+st.toFixed(3)+":duration="+durations[i].toFixed(6)+",setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30[v"+i+"]";});
+      graph.push(visuals.map((v,i)=>"[v"+i+"]").join("")+"concat=n="+visuals.length+":v=1:a=0[full]");
+      graph.push("[full]trim=start="+start.toFixed(3)+":duration="+clip.toFixed(3)+",setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,subtitles=filename=short.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=22,Outline=2,Shadow=0,MarginV=100'[vout]");
+      args.push("-filter_complex",graph.join(";"),"-map","[vout]","-map",visuals.length+":a:0","-af","atrim=start="+start.toFixed(3)+":duration="+clip.toFixed(3)+",asetpts=PTS-STARTPTS","-t",clip.toFixed(3),"-c:v","libx264","-preset","veryfast","-threads","4","-crf","25","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-ar","48000","-movflags","+faststart",output);
+      await runChildProcess(ffmpeg,args,{cwd:temp,timeoutMs:4*60*60*1000});
+      if(!fs.existsSync(output)||fs.statSync(output).size<50000) throw new Error("FFmpeg did not produce a valid Short MP4.");
+      return {canceled:false,output_path:output,start_seconds:start,duration_seconds:clip,width:1080,height:1920};
+    } finally {try{fs.rmSync(temp,{recursive:true,force:true});}catch{}}
+  });
   ipcMain.handle("projects:video:open", async (_event, payload) => {
     const filePath = path.resolve(String(payload?.filePath || ""));
     if (!filePath.toLowerCase().endsWith(".mp4") || !fs.existsSync(filePath)) throw new Error("Rendered MP4 file not found.");
