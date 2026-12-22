@@ -1361,6 +1361,36 @@ app.whenReady().then(() => {
       }
     }
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()];
+    if(unique.length){
+      try{
+        const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
+        detailUrl.searchParams.set("part","snippet,contentDetails,statistics");
+        detailUrl.searchParams.set("id",unique.map(item=>item.video_id).slice(0,50).join(","));
+        detailUrl.searchParams.set("key",apiKey);
+        const detailResponse=await youtubeRequest(detailUrl.toString());
+        const detailData=JSON.parse(detailResponse.body||"{}");
+        if(detailResponse.status>=200&&detailResponse.status<300){
+          const details=new Map((detailData.items||[]).map(item=>[item.id,item]));
+          for(const item of unique){
+            const detail=details.get(item.video_id);if(!detail)continue;
+            const duration=String(detail.contentDetails?.duration||"");
+            const match=duration.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+            item.duration_seconds=match?(Number(match[1]||0)*3600+Number(match[2]||0)*60+Number(match[3]||0)):0;
+            item.view_count=Number(detail.statistics?.viewCount||0);
+            item.like_count=Number(detail.statistics?.likeCount||0);
+            item.tags=Array.isArray(detail.snippet?.tags)?detail.snippet.tags.slice(0,20):[];
+            const titleText=(item.title+" "+item.description+" "+item.tags.join(" ")).toLowerCase();
+            const keywordScore=(/1v[345]|clutch|ace|quad kill|multi.kill|comeback|overtime|insane|crazy|funny|wtf|fail|whiff|reaction|best play/.test(titleText)?35:0);
+            const viewScore=Math.min(30,Math.log10(Math.max(1,item.view_count))*5);
+            const ageDays=Math.max(0,(Date.now()-Date.parse(item.published_at||""))/86400000);
+            const freshnessScore=Math.max(0,20-ageDays/4.5);
+            const durationScore=item.duration_seconds>=20&&item.duration_seconds<=900?15:0;
+            item.moment_score=Math.round(keywordScore+viewScore+freshnessScore+durationScore);
+          }
+          unique.sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
+        }
+      }catch(error){console.warn("Could not enrich YouTube moment candidates:",error.message);}
+    }
     const sourceName="YouTube CS2 Moment Discovery";
     let source=db.prepare("SELECT id FROM sources WHERE name=? AND url=? LIMIT 1").get(sourceName,"https://www.youtube.com/");
     if(!source){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(sourceName,"Video Discovery","https://www.youtube.com/","YouTube search metadata for CS2 gameplay and community moments; descriptions are not independent verification.");source={id:Number(inserted.lastInsertRowid)};}
