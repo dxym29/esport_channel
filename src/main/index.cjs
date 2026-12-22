@@ -1199,6 +1199,26 @@ app.whenReady().then(() => {
     const id = Number(projectId);
     if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
     return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
+  });  ipcMain.handle("projects:video-sources:search", async (_event, projectId) => {
+    const id=Number(projectId);
+    if(!Number.isSafeInteger(id)||id<1||!db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    const apiKey=String(process.env.YOUTUBE_API_KEY||"").trim();
+    if(!apiKey) throw new Error("YOUTUBE_API_KEY မရှိသေးပါ။ YouTube Data API v3 ကို Enable လုပ်ထားသော Google API key ကို project .env ထဲတွင် ထည့်ပါ။");
+    const stories=db.prepare("SELECT c.id,c.title FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank LIMIT 5").all(id);
+    if(!stories.length) throw new Error("ဒီ project ထဲမှာ ရွေးထားတဲ့ သတင်းမရှိသေးပါ။");
+    const results=[];let failed=0;
+    for(const story of stories){
+      const query=String(story.title+" Counter-Strike 2 CS2 highlights").slice(0,180);
+      const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
+      endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");endpoint.searchParams.set("videoLicense","creativeCommon");endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","5");endpoint.searchParams.set("order","relevance");endpoint.searchParams.set("q",query);endpoint.searchParams.set("key",apiKey);
+      try{
+        const response=await youtubeRequest(endpoint.toString());let data={};try{data=JSON.parse(response.body);}catch{}
+        if(response.status<200||response.status>=300) throw new Error(data?.error?.message||("HTTP "+response.status));
+        for(const item of (data.items||[])){const videoId=String(item?.id?.videoId||"");if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))continue;const sn=item.snippet||{};results.push({video_id:videoId,story_id:story.id,story_title:story.title,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,800),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:"Creative Commons filter",url:"https://www.youtube.com/watch?v="+videoId,query});}
+      }catch(error){failed++;console.warn("YouTube clip discovery failed:",error.message);}
+    }
+    const unique=[...new Map(results.map(item=>[item.video_id,item])).values()];
+    return {items:unique,found:unique.length,failed,stories_searched:stories.length};
   });
   ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
     const id = Number(projectId);
