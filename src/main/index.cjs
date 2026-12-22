@@ -1361,8 +1361,18 @@ app.whenReady().then(() => {
         const previousFadeOut = index < visuals.length - 1 && String(visuals[index + 1].transition_type || "cut") === "fade";
         const currentFadeIn = String(visual.transition_type || "cut") === "fade";
         const fadeDuration = Math.min(0.35, sceneDuration / 2);
-        let filters = "trim=start=" + start.toFixed(3) + ":duration=" + sceneDuration.toFixed(6) +
-          ",setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p";
+        const mediaType = visual.media_type || "image";
+        // Automatic editorial treatment: subtle motion on stills and restrained colour finishing.
+        // Do not mirror gameplay automatically because that reverses HUD/map information.
+        let filters = "trim=start=" + start.toFixed(3) + ":duration=" + sceneDuration.toFixed(6) + ",setpts=PTS-STARTPTS";
+        if (mediaType === "image") {
+          const zoomFrames = Math.max(1, Math.round(sceneDuration * 30));
+          filters += ",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080," +
+            "zoompan=z='min(zoom+0.00035,1.045)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=" + zoomFrames + ":s=1920x1080:fps=30";
+        } else {
+          filters += ",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080";
+        }
+        filters += ",eq=contrast=1.025:saturation=1.04:brightness=0.002,setsar=1,fps=30,format=yuv420p";
         if (currentFadeIn) filters += ",fade=t=in:st=0:d=" + fadeDuration.toFixed(3);
         if (previousFadeOut) filters += ",fade=t=out:st=" + Math.max(0, sceneDuration - fadeDuration).toFixed(3) + ":d=" + fadeDuration.toFixed(3);
         return "[" + index + ":v]" + filters + "[v" + index + "]";
@@ -1371,7 +1381,7 @@ app.whenReady().then(() => {
       filterParts.push("[base]subtitles=filename=subtitles.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=0,MarginV=48'[vout]");
       args.push("-filter_complex", filterParts.join(";"), "-map", "[vout]", "-map", visuals.length + ":a:0", "-shortest",
         "-c:v", "libx264", "-preset", "veryfast", "-threads", "4", "-crf", "24", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", outputPath);
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-map_metadata", "-1", "-movflags", "+faststart", outputPath);
       await runChildProcess(ffmpeg, args, { cwd: tempDir, timeoutMs: 4 * 60 * 60 * 1000 });
       if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("FFmpeg did not produce a valid MP4 file.");
       db.prepare("UPDATE project_scripts SET subtitle_srt=?,video_path=?,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(subtitleSrt, outputPath, projectId);
