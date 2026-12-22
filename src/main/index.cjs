@@ -614,6 +614,8 @@ function initializeDatabase() {
   if (!visualColumns.has("media_type")) db.exec("ALTER TABLE project_visuals ADD COLUMN media_type TEXT NOT NULL DEFAULT 'image'");
   if (!visualColumns.has("start_seconds")) db.exec("ALTER TABLE project_visuals ADD COLUMN start_seconds REAL NOT NULL DEFAULT 0");
   if (!visualColumns.has("duration_seconds")) db.exec("ALTER TABLE project_visuals ADD COLUMN duration_seconds REAL NOT NULL DEFAULT 0");
+  if (!visualColumns.has("story_candidate_id")) db.exec("ALTER TABLE project_visuals ADD COLUMN story_candidate_id INTEGER");
+  if (!visualColumns.has("transition_type")) db.exec("ALTER TABLE project_visuals ADD COLUMN transition_type TEXT NOT NULL DEFAULT 'cut'");
   const scriptColumns = new Set(db.prepare("PRAGMA table_info(project_scripts)").all().map(column => column.name));
   if (!scriptColumns.has("subtitle_srt")) db.exec("ALTER TABLE project_scripts ADD COLUMN subtitle_srt TEXT NOT NULL DEFAULT ''");
   if (!scriptColumns.has("audio_path")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_path TEXT NOT NULL DEFAULT ''");
@@ -1012,11 +1014,21 @@ app.whenReady().then(() => {
   ipcMain.handle("projects:visuals:update-timing", (_event, payload) => {
     const projectId = Number(payload?.projectId), visualId = Number(payload?.visualId);
     const startSeconds = Number(payload?.startSeconds), durationSeconds = Number(payload?.durationSeconds);
+    const storyCandidateId = payload?.storyCandidateId == null || payload.storyCandidateId === "" ? null : Number(payload.storyCandidateId);
+    const transitionType = String(payload?.transitionType || "cut");
     if (!Number.isSafeInteger(projectId) || projectId < 1 || !Number.isSafeInteger(visualId) || visualId < 1) throw new Error("Invalid timeline item.");
     if (!Number.isFinite(startSeconds) || startSeconds < 0 || startSeconds > 86400) throw new Error("Start time must be between 0 and 86400 seconds.");
     if (!Number.isFinite(durationSeconds) || durationSeconds < 0 || durationSeconds > 86400) throw new Error("Duration must be 0 (auto) or between 0.1 and 86400 seconds.");
     if (durationSeconds > 0 && durationSeconds < 0.1) throw new Error("Custom duration must be at least 0.1 seconds.");
-    const result = db.prepare("UPDATE project_visuals SET start_seconds=?,duration_seconds=? WHERE id=? AND project_id=?").run(startSeconds,durationSeconds,visualId,projectId);
+    if (!["cut", "fade"].includes(transitionType)) throw new Error("Unsupported scene transition.");
+    if (storyCandidateId !== null) {
+      if (!Number.isSafeInteger(storyCandidateId) || storyCandidateId < 1 ||
+          !db.prepare("SELECT 1 FROM project_story_items WHERE project_id=? AND story_candidate_id=?").get(projectId, storyCandidateId)) {
+        throw new Error("Selected story is not attached to this project.");
+      }
+    }
+    const result = db.prepare("UPDATE project_visuals SET start_seconds=?,duration_seconds=?,story_candidate_id=?,transition_type=? WHERE id=? AND project_id=?")
+      .run(startSeconds,durationSeconds,storyCandidateId,transitionType,visualId,projectId);
     if (!result.changes) throw new Error("Timeline item not found.");
     db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(projectId);
     return db.prepare("SELECT * FROM project_visuals WHERE id=? AND project_id=?").get(visualId,projectId);
@@ -1072,7 +1084,15 @@ app.whenReady().then(() => {
       args.push("-i", scriptRow.audio_path);
       const filterParts = visuals.map((visual, index) => {
         const start = (visual.media_type || "image") === "video" ? Math.max(0, Number(visual.start_seconds || 0)) : 0;
-        return "[" + index + ":v]trim=start=" + start.toFixed(3) + ":duration=" + segmentDurations[index].toFixed(6) + ",setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p[v" + index + "]";
+        const sceneDuration = segmentDurations[index];
+        const previousFadeOut = index < visuals.length - 1 && String(visuals[index + 1].transition_type || "cut") === "fade";
+        const currentFadeIn = String(visual.transition_type || "cut") === "fade";
+        const fadeDuration = Math.min(0.35, sceneDuration / 2);
+        let filters = "trim=start=" + start.toFixed(3) + ":duration=" + sceneDuration.toFixed(6) +
+          ",setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p";
+        if (currentFadeIn) filters += ",fade=t=in:st=0:d=" + fadeDuration.toFixed(3);
+        if (previousFadeOut) filters += ",fade=t=out:st=" + Math.max(0, sceneDuration - fadeDuration).toFixed(3) + ":d=" + fadeDuration.toFixed(3);
+        return "[" + index + ":v]" + filters + "[v" + index + "]";
       });
       filterParts.push(visuals.map((visual, index) => "[v" + index + "]").join("") + "concat=n=" + visuals.length + ":v=1:a=0[base]");
       filterParts.push("[base]subtitles=filename=subtitles.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=0,MarginV=48'[vout]");
