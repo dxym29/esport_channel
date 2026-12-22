@@ -331,7 +331,6 @@ export default function App() {
   }
   async function autoProduceProject() {
     if(!selectedProject || autoProduceBusy) return;
-    if(!projectStories.length){setAutoProduceMessage("Project ထဲမှာ ထုတ်လုပ်မယ့် Story မရှိသေးပါ။");return;}
     setAutoProduceBusy(true);setAutoProduceMessage("1/6 · CS2 Moment တွေကို အလိုအလျောက်ရှာဖွေနေသည်…");
     setScriptMessage("");setNarrationMessage("");setRenderMessage("");setRenderPath("");
     try{
@@ -343,6 +342,9 @@ export default function App() {
       }catch(discoveryError){
         setVideoSourceMessage("Moment search မရရှိသေးပါ — "+(discoveryError.message||"YouTube discovery unavailable")+" · ရှိပြီးသား သတင်းများနဲ့ ဆက်ထုတ်လုပ်မယ်။");
       }
+      const refreshedStories=await window.studio.listProjectStories(selectedProject.id);
+      setProjectStories(refreshedStories||[]);
+      if(!refreshedStories?.length)throw new Error("News သို့မဟုတ် CS2 Moment source မတွေ့သေးပါ။ Moment Discovery အတွက် YOUTUBE_API_KEY ကို စစ်ပြီး ပြန်ကြိုးစားပါ။");
       setAutoProduceMessage("2/6 · Gemini နဲ့ News + Moment မြန်မာ Recap Script ထုတ်နေသည်…");
       const generated=await window.studio.generateProjectScript(selectedProject.id);
       const scriptText=String(generated.script_text||"").trim();
@@ -564,7 +566,7 @@ export default function App() {
                 <p className="narration-note">ပထမဆုံးအသုံးပြုရန် README ရှိ Nara Mini setup ကို တစ်ကြိမ်လုပ်ပါ။ CPU ပေါ်တွင် အချိန်ကြာနိုင်ပြီး WAV ဖိုင်ကို export ပြီးမှ ပြန်နားထောင်နိုင်သည်။ Script ပြောင်းလဲပါက အသံကို ပြန်ထုတ်ပါ။</p>
               </div>
               <div className="video-render-panel">
-                <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Auto-generated Myanmar editorial cards can fill an empty timeline; imported gameplay/media remains optional.</small></div><div className="script-actions"><button className="primary-button small" disabled={autoProduceBusy || scriptBusy || narrationBusy || renderBusy || visualBusy || !projectStories.length} onClick={autoProduceProject}>{autoProduceBusy ? "Producing…" : "Auto Produce Recap"}</button><button className="secondary-button" disabled={autoProduceBusy || visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
+                <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Auto-generated Myanmar editorial cards can fill an empty timeline; imported gameplay/media remains optional.</small></div><div className="script-actions"><button className="primary-button small" disabled={autoProduceBusy || scriptBusy || narrationBusy || renderBusy || visualBusy} onClick={autoProduceProject}>{autoProduceBusy ? "Producing…" : "Auto Produce Recap"}</button><button className="secondary-button" disabled={autoProduceBusy || visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
                 {autoProduceMessage && <p className="story-analysis-message">{autoProduceMessage}</p>}
                 <div className="video-source-discovery">
                   <div className="subtitle-heading"><div><b>CS2 Moment & Video Discovery</b><small>သတင်း RSS နဲ့ သီးခြားစီ Gameplay Clutch/Ace, Best Plays, Comebacks, WTF, Fails, Player Reactions နဲ့ Tournament Highlights တွေကို ရှာပြီး Project ထဲ အလိုအလျောက်ထည့်မယ်။</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching moments…" : "Find CS2 moments"}</button></div>
