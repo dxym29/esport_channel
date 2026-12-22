@@ -619,7 +619,7 @@ async function analyzePublicYouTubeVideo(videoUrl, videoMeta) {
       return {model,video_summary:String(parsed.video_summary||"").slice(0,1600),moments,analyzed_at:new Date().toISOString(),processing:"agentic"};
     }catch(error){
       failures.push(model+": "+String(error.message||error));
-      if(/HTTP 400|HTTP 401|HTTP 403|API key|permission|not authorized/i.test(String(error.message||error)))break;
+      if(/HTTP 401|HTTP 403|API key|permission|not authorized/i.test(String(error.message||error)))break;
     }
   }
   throw new Error("Gemini video analysis unavailable: "+failures.join(" | ").slice(0,1200));
