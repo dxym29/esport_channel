@@ -714,7 +714,21 @@ app.whenReady().then(() => {
         if(!fs.existsSync(partPath)||fs.statSync(partPath).size<1000) throw new Error("Nara TTS chunk "+(index+1)+" did not produce a valid WAV file.");
         chunkFiles.push(partPath);
       }
-      const mergeCode="import sys,wave\\nout=sys.argv[1]\\nfiles=sys.argv[2:]\\nwith wave.open(files[0],'rb') as first:\\n params=first.getparams()\\n with wave.open(out,'wb') as dst:\\n  dst.setparams(params)\\n  dst.writeframes(first.readframes(first.getnframes()))\\n  for name in files[1:]:\\n   with wave.open(name,'rb') as part:\\n    if part.getparams()[:4]!=params[:4]: raise SystemExit('WAV chunk format mismatch: '+name)\\n    dst.writeframes(part.readframes(part.getnframes()))";
+      const mergeCode = [
+        "import sys, wave",
+        "out = sys.argv[1]",
+        "files = sys.argv[2:]",
+        "with wave.open(files[0], 'rb') as first:",
+        "    params = first.getparams()",
+        "    with wave.open(out, 'wb') as dst:",
+        "        dst.setparams(params)",
+        "        dst.writeframes(first.readframes(first.getnframes()))",
+        "        for name in files[1:] :",
+        "            with wave.open(name, 'rb') as part:",
+        "                if part.getparams()[:4] != params[:4]:",
+        "                    raise SystemExit('WAV chunk format mismatch: ' + name)",
+        "                dst.writeframes(part.readframes(part.getnframes()))",
+      ].join("\n");
       await runPython(["-c",mergeCode,outputPath,...chunkFiles],"Narration WAV merge");
       if(!fs.existsSync(outputPath)||fs.statSync(outputPath).size<1000) throw new Error("Narration WAV merge did not produce a valid output file.");
     } finally {
