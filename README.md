@@ -111,7 +111,17 @@ The project workspace can import still images and video clips that you own or ar
    ```
 4. Restart npm run start. In a project, import owned/licensed still images and match clips, arrange the timeline with the up/down controls, confirm the narration WAV and SRT, then click Render MP4. The output location is selected in the save dialog and can be reopened from the project workspace.
 
-The renderer supports an ordered mixed-media timeline of still images and user-imported video clips. Per-item video source in-points and scene durations are supported. Each scene can be assigned to one of the project's selected stories for editorial traceability; this association is saved locally and does not claim automatic footage verification. Choose Cut or Fade through black per scene; Fade dims the outgoing scene and fades in the incoming scene without changing the narration-aligned timeline length. CS2 demo parsing, motion graphics, Shorts, and word-level subtitle alignment are not implemented yet. Rendering may take substantial time on a CPU-only PC. Check the complete MP4, subtitle readability, image rights, audio, and factual accuracy manually before publishing.
+The renderer supports an ordered mixed-media timeline of still images and user-imported video clips. Per-item video source in-points and scene durations are supported. Each scene can be assigned to one of the project's selected stories for editorial traceability; this association is saved locally and does not claim automatic footage verification. Choose Cut or Fade through black per scene. Automatic editorial finishing applies a restrained contrast/saturation grade, gentle Ken Burns motion to still images, and strips container metadata from the rendered MP4. These edits improve presentation and privacy; they do not grant reuse rights or prevent copyright claims. Gameplay is not automatically mirrored because that can reverse HUD/map information. Rendering may take substantial time on a CPU-only PC. Check the complete MP4, subtitle readability, media rights, audio, and factual accuracy manually before publishing.
+
+## Automatic CS2 highlight source discovery
+
+The Video assembly panel can search YouTube for clips related to up to five selected project stories. Configure `YOUTUBE_API_KEY` in the repository-root `.env` and enable **YouTube Data API v3** for that Google API key. Discovery requests use YouTube's `videoLicense=creativeCommon` filter and strict safe search, then show the video title, channel, description, and source link.
+
+Important rights safeguards:
+- A Creative Commons search filter is only a discovery signal, not proof that the uploader owns all footage or has authority to license it. Verify the channel, license terms, attribution requirements, and any third-party elements before use.
+- The app does not download YouTube videos. Only import files that you independently own or are authorized to use.
+- The automatic visual treatment (gentle still-image motion, restrained colour grading, transitions, and metadata stripping) is for editorial quality and privacy. It is not a copyright workaround and cannot guarantee a claim-free upload.
+- The final human QC rights check remains mandatory. Keep the upload Private until rights and the complete video have been checked.
 
 ## Current foundation
 
