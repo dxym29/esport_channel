@@ -9,6 +9,7 @@ const navigation = [
   { label: "Dashboard", icon: LayoutDashboard },
   { label: "Projects", icon: FolderKanban },
   { label: "Sources", icon: Radio },
+  { label: "Stories", icon: FileVideo2 },
   { label: "Review Queue", icon: ShieldCheck },
   { label: "Settings", icon: Settings2 }
 ];
@@ -20,6 +21,7 @@ export default function App() {
   const [status, setStatus] = useState({ database: "connecting" });
   const [projects, setProjects] = useState([]);
   const [sources, setSources] = useState([]);
+  const [stories, setStories] = useState([]);
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
   const [sourceDraft, setSourceDraft] = useState(blankSource);
@@ -31,10 +33,10 @@ export default function App() {
 
   async function refresh() {
     try {
-      const [appStatus, rows, sourceRows] = await Promise.all([
-        window.studio.getStatus(), window.studio.listProjects(), window.studio.listSources()
+      const [appStatus, rows, sourceRows, storyRows] = await Promise.all([
+        window.studio.getStatus(), window.studio.listProjects(), window.studio.listSources(), window.studio.listStories()
       ]);
-      setStatus(appStatus); setProjects(rows); setSources(sourceRows);
+      setStatus(appStatus); setProjects(rows); setSources(sourceRows); setStories(storyRows);
     } catch (err) { setStatus({ database: "error", error: err.message }); }
   }
   useEffect(() => {
@@ -111,7 +113,7 @@ export default function App() {
       <main className="main-panel">
         <header className="topbar"><div className="breadcrumb">WORKSPACE <span>/</span> <b>{page.toUpperCase()}</b></div><div className="top-actions"><div className="live-pill"><span /> DEVELOPMENT MODE</div><button className="icon-button" aria-label="Notifications"><Bell size={18} /></button></div></header>
         <div className="page-content">
-          <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={13} /> YOUR CS2 CONTENT WORKFLOW</div><h1>{page === "Dashboard" ? "Production overview" : page}</h1><p>Collect the moments. Build the story. Create the recap.</p></div>{page !== "Sources" && <button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={17} /> New project</button>}</section>
+          <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={13} /> YOUR CS2 CONTENT WORKFLOW</div><h1>{page === "Dashboard" ? "Production overview" : page}</h1><p>Collect the moments. Build the story. Create the recap.</p></div>{page !== "Sources" && page !== "Stories" && <button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={17} /> New project</button>}</section>
 
           {page === "Dashboard" && <>
             <section className="stats-grid">
@@ -140,6 +142,12 @@ export default function App() {
             <div className="project-workspace-grid"><div className="panel workspace-section"><div className="panel-heading"><div><h2>Project overview</h2><p>Workspace information</p></div></div><div className="detail-line"><span>Content type</span><b>{selectedProject.content_type}</b></div><div className="detail-line"><span>Project status</span><b>{selectedProject.status}</b></div><div className="detail-line"><span>Last updated</span><b>{new Date(selectedProject.updated_at.replace(" ", "T") + "Z").toLocaleString()}</b></div></div><div className="panel workspace-section"><div className="panel-heading"><div><h2>Production stages</h2><p>Project-specific workflow will appear here</p></div><span className="tag">NOT STARTED</span></div><PipelineStep number="01" title="Collect match sources" detail="News, match links, teams and players" /><PipelineStep number="02" title="Add footage & demo" detail="Owned or licensed media only" /><PipelineStep number="03" title="Build recap" detail="Verified facts, Myanmar script and voice" /><PipelineStep number="04" title="Review & render" detail="Approve before publishing" last /></div></div>
           </div>}
 
+          {page === "Stories" && <div className="panel full-panel source-panel">
+            <div className="panel-heading"><div><h2>Collected story inbox</h2><p>Feed entries are grouped by canonical URL so the same link from multiple sources appears once.</p></div><button className="secondary-button" onClick={refresh}>Refresh inbox</button></div>
+            <div className="source-summary"><div><b>{stories.length}</b><span>UNIQUE STORIES</span></div><div><b>{stories.filter(item => Number(item.source_count) > 1).length}</b><span>CROSS-SOURCE MATCHES</span></div><div><b>{stories.reduce((sum,item) => sum + Number(item.source_count || 0),0)}</b><span>SOURCE LINKS</span></div></div>
+            {stories.length === 0 ? <div className="empty-state"><div className="empty-icon"><FileVideo2 size={24} /></div><h3>No collected stories yet</h3><p>Run RSS collection from Settings or collect a feed from the Sources page.</p></div> :
+              <div className="source-list">{stories.map(story => <div className="source-row" key={story.id}><div className="source-symbol"><FileVideo2 size={17} /></div><div className="source-info"><div className="source-title"><b>{story.title}</b><span className="source-state active">{story.source_count} source{Number(story.source_count) === 1 ? "" : "s"}</span></div><small>{story.published_at || "Publication date unavailable"} · {story.source_names || "Unknown source"}</small>{story.description && <p>{story.description.slice(0, 420)}{story.description.length > 420 ? "…" : ""}</p>}<small>{story.canonical_url}</small></div><div className="source-actions"><button className="icon-button" title="Open story" onClick={() => window.studio.openExternal(story.canonical_url)}><ExternalLink size={15} /></button></div></div>)}</div>}
+          </div>}
           {page === "Sources" && <div className="panel full-panel source-panel">
             <div className="panel-heading"><div><h2>Source library</h2><p>Keep track of the references used for CS2 recaps. Saved locally on this PC.</p></div><button className="primary-button small" onClick={() => openSource()}><Plus size={15} /> Add source</button></div>
             <div className="source-summary"><div><b>{sources.length}</b><span>TOTAL SOURCES</span></div><div><b>{sources.filter(s => s.status === "active").length}</b><span>ACTIVE</span></div><div><b>{sources.filter(s => s.status === "paused").length}</b><span>PAUSED</span></div></div>
@@ -162,7 +170,7 @@ export default function App() {
             <div className="automation-footnote"><ShieldCheck size={16} /> This stage only collects and deduplicates feed entries. It does not publish anything. QC approval remains mandatory for publishing.</div>
           </div>}
           {page === "Review Queue" && <div className="panel placeholder-panel"><div className="empty-icon"><ShieldCheck size={25} /></div><h2>Human QC review</h2><p>All generated content will wait here for your review. Nothing will be published until you approve it.</p></div>}
-          {page !== "Dashboard" && page !== "Projects" && page !== "Sources" && page !== "Settings" && page !== "Review Queue" && <div className="panel placeholder-panel"><div className="empty-icon"><Radio size={25} /></div><h2>{page} module</h2><p>This module will be added in its own implementation stage. Existing project and database foundations remain intact.</p></div>}
+          {page !== "Dashboard" && page !== "Projects" && page !== "Sources" && page !== "Stories" && page !== "Settings" && page !== "Review Queue" && <div className="panel placeholder-panel"><div className="empty-icon"><Radio size={25} /></div><h2>{page} module</h2><p>This module will be added in its own implementation stage. Existing project and database foundations remain intact.</p></div>}
         </div>
       </main>
       {showCreate && <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setShowCreate(false)}><form className="modal" onSubmit={createProject}><div className="modal-kicker">NEW WORKSPACE</div><h2>Create a recap project</h2><p>Start a workspace for a tournament, match, player story, or daily CS2 recap.</p><label htmlFor="project-title">PROJECT NAME</label><input id="project-title" autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. BLAST Premier — Daily Recap" /><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreate(false)}>Cancel</button><button className="primary-button" type="submit" disabled={!title.trim()}>Create project</button></div></form></div>}
