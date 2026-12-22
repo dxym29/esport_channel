@@ -280,7 +280,7 @@ function formatSrtTime(totalSeconds) {
 function buildEstimatedSrt(scriptText) {
   const paragraphs = String(scriptText || "").replace(/\r/g, "").split(/\n+/)
     .map(line => line.trim())
-    .filter(line => line && !/^(CS2 RECAP|အခြေအနေ:|အပိုင်း\s*\d+\s*[—-]|ရင်းမြစ်:|တင်ဆက်ရန်:|Score:)/i.test(line));
+    .filter(line => line && !/^(?:CS2 RECAP|အခြေအနေ:|အဖွင့်|အပိတ်|သတင်း\s*\d+\s*[—-]|အပိုင်း\s*\d+\s*[—-]|ရင်းမြစ်:|ရင်းမြစ်များ|QC မှတ်ချက်:|တင်ဆက်ရန်:|Score:)/i.test(line));
   const chunks = [];
   for (const paragraph of paragraphs) {
     const sentences = paragraph.match(/[^။.!?]+[။.!?]?/g) || [paragraph];
