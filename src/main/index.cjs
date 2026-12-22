@@ -773,6 +773,7 @@ function initializeDatabase() {
       status TEXT NOT NULL DEFAULT 'pending',
       analysis_json TEXT NOT NULL DEFAULT '{}',
       error TEXT NOT NULL DEFAULT '',
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
       analyzed_at TEXT,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -782,6 +783,8 @@ function initializeDatabase() {
       summary_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  const momentAnalysisColumns = new Set(db.prepare("PRAGMA table_info(moment_video_analyses)").all().map(column => column.name));
+  if (!momentAnalysisColumns.has("duration_seconds")) db.exec("ALTER TABLE moment_video_analyses ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0");
   const visualColumns = new Set(db.prepare("PRAGMA table_info(project_visuals)").all().map(column => column.name));
   if (!visualColumns.has("media_type")) db.exec("ALTER TABLE project_visuals ADD COLUMN media_type TEXT NOT NULL DEFAULT 'image'");
   if (!visualColumns.has("start_seconds")) db.exec("ALTER TABLE project_visuals ADD COLUMN start_seconds REAL NOT NULL DEFAULT 0");
