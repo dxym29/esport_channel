@@ -743,6 +743,33 @@ function initializeDatabase() {
   for (const [name, definition] of migrations) {
     if (!candidateColumns.has(name)) db.exec("ALTER TABLE story_candidates ADD COLUMN " + name + " " + definition);
   }
+
+  // Seed a broad, multi-publisher CS2 source pack once. Existing user sources are preserved.
+  const googleNewsFeed = query => {
+    const url = new URL("https://news.google.com/rss/search");
+    url.searchParams.set("q", query);
+    url.searchParams.set("hl", "en-US");
+    url.searchParams.set("gl", "US");
+    url.searchParams.set("ceid", "US:en");
+    return url.toString();
+  };
+  const defaultSources = [
+    { name: "HLTV — Global CS2 Esports", url: "https://www.hltv.org/rss/news", notes: "Competitive CS2 reporting, interviews, transfers and tournament coverage." },
+    { name: "Valve / Steam — Official CS2 News", url: "https://store.steampowered.com/feeds/news/app/730/", notes: "Official Counter-Strike 2 announcements, updates and event posts." },
+    { name: "Counter-Strike Community RSS — Valve News", url: "https://raw.githubusercontent.com/IceQ1337/CS-RSS-Feed/master/feeds/news-feed-en.xml", notes: "Community-maintained feed mirroring Counter-Strike website news; verify important claims against Valve." },
+    { name: "Google News — CS2 Esports", url: googleNewsFeed('"Counter-Strike 2" esports OR CS2 tournament'), notes: "Cross-publisher discovery feed; individual publishers remain the evidence sources." },
+    { name: "Google News — CS2 Results & Events", url: googleNewsFeed('CS2 match results OR Counter-Strike 2 tournament results'), notes: "Cross-publisher match, tournament and result discovery." },
+    { name: "Google News — CS2 Rosters & Transfers", url: googleNewsFeed('CS2 roster transfer signing benched Counter-Strike'), notes: "Cross-publisher roster, transfer and team news discovery." },
+    { name: "Google News — CS2 Players & Community", url: googleNewsFeed('Counter-Strike 2 player interview reaction controversy community'), notes: "Cross-publisher player, interview and community-story discovery." },
+    { name: "Google News — CS2 Game Updates", url: googleNewsFeed('Counter-Strike 2 Valve update patch notes map pool'), notes: "Cross-publisher game updates; prioritize Valve as the primary confirmation." }
+  ];
+  const insertDefaultSource = db.prepare(
+    "INSERT INTO sources (name,source_type,url,notes,status) VALUES (?,'RSS / Atom Feed',?,?,'active')"
+  );
+  for (const source of defaultSources) {
+    const exists = db.prepare("SELECT id FROM sources WHERE url=? LIMIT 1").get(source.url);
+    if (!exists) insertDefaultSource.run(source.name, source.url, source.notes);
+  }
 }
 
 function createWindow() {
