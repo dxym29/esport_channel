@@ -208,7 +208,8 @@ function initializeDatabase() {
     ["analyzed_at", "TEXT"],
     ["research_status", "TEXT NOT NULL DEFAULT 'not_researched'"],
     ["research_summary", "TEXT NOT NULL DEFAULT ''"],
-    ["researched_at", "TEXT"]
+    ["researched_at", "TEXT"],
+    ["claims_json", "TEXT NOT NULL DEFAULT '[]'"]
   ];
   for (const [name, definition] of migrations) {
     if (!candidateColumns.has(name)) db.exec("ALTER TABLE story_candidates ADD COLUMN " + name + " " + definition);
@@ -265,17 +266,36 @@ app.whenReady().then(() => {
     return { analyzed: rows.length, total: db.prepare("SELECT COUNT(*) AS count FROM story_candidates").get().count };
   });
   ipcMain.handle("stories:research", () => {
-    const rows = db.prepare("SELECT c.id,c.title,c.description,GROUP_CONCAT(DISTINCT cs.source_url) AS source_urls,GROUP_CONCAT(DISTINCT si.title) AS evidence_titles,GROUP_CONCAT(DISTINCT si.description) AS evidence_descriptions FROM story_candidates c LEFT JOIN story_candidate_sources cs ON cs.candidate_id=c.id LEFT JOIN source_items si ON si.id=cs.source_item_id WHERE c.relevance IN ('relevant','review') GROUP BY c.id ORDER BY c.id").all();
-    const update = db.prepare("UPDATE story_candidates SET research_status=?,research_summary=?,researched_at=CURRENT_TIMESTAMP WHERE id=?");
+    const rows = db.prepare("SELECT id,title,description FROM story_candidates WHERE relevance IN ('relevant','review') ORDER BY id").all();
+    const evidenceQuery = db.prepare("SELECT cs.source_name,si.title,si.description,si.url,si.published_at FROM story_candidate_sources cs LEFT JOIN source_items si ON si.id=cs.source_item_id WHERE cs.candidate_id=? ORDER BY cs.linked_at");
+    const update = db.prepare("UPDATE story_candidates SET research_status=?,research_summary=?,claims_json=?,researched_at=CURRENT_TIMESTAMP WHERE id=?");
+    const scorePattern = /\b(\d{1,2})\s*[-:]\s*(\d{1,2})\b/g;
     const save = db.transaction(items => {
       for (const item of items) {
-        const urls = [...new Set(String(item.source_urls || "").split(",").filter(Boolean))];
-        const domains = [...new Set(urls.map(raw => { try { return new URL(raw).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean))];
-        let state = "single_source";
-        let summary = domains.length + " distinct source domain(s) found. Claims remain unverified.";
-        if (domains.length > 1) { state = "multi_source_unverified"; summary = domains.length + " distinct feed domains are linked. This is not proof of independent reporting or factual agreement."; }
-        else if (!domains.length) { state = "needs_sources"; summary = "No usable source domains were found."; }
-        update.run(state,summary,item.id);
+        const evidence = evidenceQuery.all(item.id).filter(row => row.url);
+        const domains = [...new Set(evidence.map(row => { try { return new URL(row.url).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean))];
+        const scoreSources = new Map();
+        for (const row of evidence) {
+          const text = [row.title,row.description].join(" ");
+          if (!/(\bvs\.?\b|\bdefeated\b|\bbeats?\b|\bwon\b|\bmatch\b|\bfinal\b|\bscore\b|\bmap\b)/i.test(text)) continue;
+          const matches = [...text.matchAll(scorePattern)].map(match => match[1] + "-" + match[2]);
+          for (const score of new Set(matches)) {
+            if (!scoreSources.has(score)) scoreSources.set(score,new Set());
+            try { scoreSources.get(score).add(new URL(row.url).hostname.toLowerCase().replace(/^www\./, "")); } catch {}
+          }
+        }
+        const claims = [...scoreSources.entries()].map(([value,sourceSet]) => ({ type:"score_candidate",value,source_count:sourceSet.size }));
+        let state = domains.length > 1 ? "multi_source_unverified" : domains.length === 1 ? "single_source" : "needs_sources";
+        let summary = domains.length ? domains.length + " article domain(s) linked. Domain count alone does not prove independent reporting or factual agreement." : "No usable article URLs were found. Claims remain unverified.";
+        const supported = claims.filter(claim => claim.source_count >= 2);
+        if (scoreSources.size > 1 && [...scoreSources.values()].some(set => set.size > 0)) {
+          state = "conflict";
+          summary = "Different score strings appear in linked source text. This may reflect map scores or unrelated numbers; manual verification is required.";
+        } else if (supported.length) {
+          state = "score_agreement_unverified";
+          summary = "The same score string appears in multiple article domains. It is a candidate claim only, not verified match data.";
+        }
+        update.run(state,summary,JSON.stringify(claims),item.id);
       }
     });
     save(rows);
