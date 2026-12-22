@@ -258,5 +258,5 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .render-output .narration-path{flex:1;min-width:180px}
 
 /* Per-scene timeline timing controls */
-.timeline-time-field{display:grid;gap:3px;flex-shrink:0;color:#8492a3;font-size:8px;white-space:nowrap}.timeline-time-field input{width:74px;background:#111923;border:1px solid #35404d;border-radius:4px;padding:5px 6px;color:#dce4ed;font-size:9px}.timeline-time-field input:disabled{opacity:.4}
+.timeline-time-field{display:grid;gap:3px;flex-shrink:0;color:#8492a3;font-size:8px;white-space:nowrap}.timeline-time-field input{width:74px;background:#111923;border:1px solid #35404d;border-radius:4px;padding:5px 6px;color:#dce4ed;font-size:9px}.timeline-time-field input:disabled{opacity:.4}.timeline-time-field select{min-width:125px;max-width:210px;background:#111923;border:1px solid #35404d;border-radius:4px;padding:5px 6px;color:#dce4ed;font-size:9px}.timeline-time-field select:disabled{opacity:.4}
 @media(max-width:1200px){.video-visual-item{flex-wrap:wrap}.video-visual-item>b{flex-basis:100%}}
