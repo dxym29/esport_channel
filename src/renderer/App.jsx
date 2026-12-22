@@ -162,6 +162,7 @@ export default function App() {
     try {
       const result = await window.studio.generateProjectScript(selectedProject.id);
       setProjectScript(result.script_text || "");
+      setNarrationPath(result.audio_path || "");
       try { setScriptSources(JSON.parse(result.sources_json || "[]")); } catch { setScriptSources([]); }
       setScriptMessage("Gemini (" + (result.model || "Gemini") + ") ဖြင့် မြန်မာဇာတ်ညွှန်း ထုတ်ပြီးပါပြီ။ သတင်း " + Number(result.generated_story_count || 0) + " ပုဒ် ပါဝင်ပြီး " + Number(result.omitted_story_count || 0) + " ပုဒ် ချန်လှပ်ထားသည်။ အချက်အလက် QC လုပ်ရန်လိုပါသေးသည်။");
     } catch (err) { setScriptMessage(err.message || "Script generation failed."); }
@@ -173,6 +174,8 @@ export default function App() {
     try {
       const result = await window.studio.saveProjectScript({ projectId:selectedProject.id,scriptText:projectScript });
       setProjectScript(result.script_text || "");
+      setNarrationPath(result.audio_path || "");
+      setNarrationMessage(result.audio_path ? "ယခင်အသံဖိုင်ကို ထိန်းသိမ်းထားသည်။" : "Script ပြောင်းလဲသွားသဖြင့် ယခင်အသံဖိုင်ကို အသစ်ပြန်ထုတ်ရန်လိုသည်။");
       setScriptMessage("Script ကို local database ထဲ သိမ်းပြီးပါပြီ။");
     } catch (err) { setScriptMessage(err.message || "Could not save script."); }
     finally { setScriptBusy(false); }
