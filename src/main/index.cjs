@@ -205,7 +205,10 @@ function initializeDatabase() {
     ["confidence", "TEXT NOT NULL DEFAULT 'none'"],
     ["relevance_score", "INTEGER NOT NULL DEFAULT 0"],
     ["matched_terms", "TEXT NOT NULL DEFAULT '[]'"],
-    ["analyzed_at", "TEXT"]
+    ["analyzed_at", "TEXT"],
+    ["research_status", "TEXT NOT NULL DEFAULT 'not_researched'"],
+    ["research_summary", "TEXT NOT NULL DEFAULT ''"],
+    ["researched_at", "TEXT"]
   ];
   for (const [name, definition] of migrations) {
     if (!candidateColumns.has(name)) db.exec("ALTER TABLE story_candidates ADD COLUMN " + name + " " + definition);
@@ -260,6 +263,26 @@ app.whenReady().then(() => {
     });
     save(rows);
     return { analyzed: rows.length, total: db.prepare("SELECT COUNT(*) AS count FROM story_candidates").get().count };
+  });
+  ipcMain.handle("stories:research", () => {
+    const rows = db.prepare("SELECT c.id,c.title,c.description,GROUP_CONCAT(DISTINCT cs.source_url) AS source_urls,GROUP_CONCAT(DISTINCT si.title) AS evidence_titles,GROUP_CONCAT(DISTINCT si.description) AS evidence_descriptions FROM story_candidates c LEFT JOIN story_candidate_sources cs ON cs.candidate_id=c.id LEFT JOIN source_items si ON si.id=cs.source_item_id WHERE c.relevance IN ('relevant','review') GROUP BY c.id ORDER BY c.id").all();
+    const update = db.prepare("UPDATE story_candidates SET research_status=?,research_summary=?,researched_at=CURRENT_TIMESTAMP WHERE id=?");
+    const save = db.transaction(items => {
+      for (const item of items) {
+        const urls = [...new Set(String(item.source_urls || "").split(",").filter(Boolean))];
+        const domains = [...new Set(urls.map(raw => { try { return new URL(raw).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean))];
+        const evidence = [item.title,item.description,item.evidence_titles,item.evidence_descriptions].filter(Boolean).join(" ");
+        const scores = [...new Set((evidence.match(/\b[0-9]{1,2}\s*[-:–]\s*[0-9]{1,2}\b/g) || []).map(value => value.replace(/\s+/g,"").replace(":", "-").replace("–","-")))];
+        let state = "single_source";
+        let summary = domains.length + " distinct source domain(s) found. Claims remain unverified.";
+        if (scores.length > 1) { state = "conflict"; summary = "Conflicting score strings detected: " + scores.join(", ") + ". Human verification required."; }
+        else if (domains.length > 1) { state = "multi_source_unverified"; summary = domains.length + " distinct domains cover this story; factual agreement is not established."; }
+        else if (!domains.length) { state = "needs_sources"; summary = "No usable source domains were found."; }
+        update.run(state,summary,item.id);
+      }
+    });
+    save(rows);
+    return { researched: rows.length };
   });
   ipcMain.handle("sources:items", (_event, id) => {
     return db.prepare("SELECT * FROM source_items WHERE source_id=? ORDER BY COALESCE(published_at, collected_at) DESC, id DESC LIMIT 100").all(Number(id));
