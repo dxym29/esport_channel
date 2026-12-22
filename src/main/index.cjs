@@ -315,6 +315,17 @@ function formatSrtTime(totalSeconds) {
   const millis = String(ms % 1000).padStart(3, "0");
   return hours + ":" + minutes + ":" + seconds + "," + millis;
 }
+function buildNarrationText(scriptText) {
+  return String(scriptText || "").replace(/\r/g,"").split(/\n+/).map(line=>line.trim())
+    .filter(line=>line && !/^CS2\s+RECAP\b/i.test(line) && !/^အခြေအနေ\s*:/i.test(line)
+      && !/^အဖွင့်\s*$/i.test(line) && !/^အပိတ်\s*$/i.test(line)
+      && !/^သတင်း\s+\d+\s*[—-]/i.test(line) && !/^အပိုင်း\s+\d+\s*[—-]/i.test(line)
+      && !/^ရင်းမြစ်(?:များ)?\s*:/i.test(line) && !/^ရင်းမြစ်များ\s*$/i.test(line)
+      && !/^QC\s*မှတ်ချက်\s*:/i.test(line) && !/^တင်ဆက်ရန်\s*:/i.test(line)
+      && !/^Score\s*:/i.test(line))
+    .join("\n").trim();
+}
+
 function buildEstimatedSrt(scriptText) {
   const paragraphs = String(scriptText || "").replace(/\r/g, "").split(/\n+/)
     .map(line => line.trim())
@@ -628,7 +639,7 @@ app.whenReady().then(() => {
     if (script.length > 100000) throw new Error("Generated script is too long to save safely.");
     db.prepare("INSERT INTO project_scripts (project_id,script_text,sources_json,generated_at,updated_at) " +
       "VALUES (?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(project_id) DO UPDATE SET " +
-      "script_text=excluded.script_text,sources_json=excluded.sources_json,generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP"
+      "script_text=excluded.script_text,sources_json=excluded.sources_json,audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP"
     ).run(projectId,script,JSON.stringify(allSources));
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
     return {
@@ -641,7 +652,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("projects:audio:generate", async (_event, payload) => {
     const projectId = Number(payload?.projectId);
-    const scriptText = String(payload?.scriptText || "").trim();
+    const scriptText = buildNarrationText(payload?.scriptText || "");
     const voice = String(payload?.voice || "shoon");
     if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
     const project = db.prepare("SELECT title FROM projects WHERE id=?").get(projectId);
@@ -732,7 +743,7 @@ app.whenReady().then(() => {
     if (!script) throw new Error("Script cannot be empty.");
     if (script.length > 100000) throw new Error("Script is too long (maximum 100,000 characters).");
     db.prepare(`INSERT INTO project_scripts (project_id,script_text) VALUES (?,?)
-      ON CONFLICT(project_id) DO UPDATE SET script_text=excluded.script_text,updated_at=CURRENT_TIMESTAMP`).run(projectId,script);
+      ON CONFLICT(project_id) DO UPDATE SET audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,script_text=excluded.script_text,updated_at=CURRENT_TIMESTAMP`).run(projectId,script);
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
     return db.prepare("SELECT * FROM project_scripts WHERE project_id=?").get(projectId);
   });
