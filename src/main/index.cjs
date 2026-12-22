@@ -193,23 +193,29 @@ app.whenReady().then(() => {
 
   let collectionRunning = false;
   async function collectAllActiveFeeds(trigger = "scheduled") {
-    if (collectionRunning) return { skipped: true, reason: "Collection already running." };
+    if (collectionRunning) return { skipped: true, reason: "Collection already running.", attempted: 0, successful: 0, fetched: 0, added: 0, failed: 0, failures: [] };
     collectionRunning = true;
-    const summary = { trigger, sources: 0, fetched: 0, added: 0, failed: 0 };
+    const summary = { trigger, attempted: 0, successful: 0, fetched: 0, added: 0, failed: 0, failures: [] };
     try {
-      const feeds = db.prepare("SELECT id FROM sources WHERE status='active' AND source_type IN ('RSS / Atom Feed','RSS','Atom') AND url<>'' ORDER BY id").all();
+      const feeds = db.prepare("SELECT id FROM sources WHERE status='active' AND source_type IN ('RSS / Atom Feed','RSS','Atom') AND TRIM(url)<>'' ORDER BY id").all();
+      summary.attempted = feeds.length;
       for (const feed of feeds) {
         try {
           const result = await collectSourceById(feed.id);
-          summary.sources++; summary.fetched += result.fetched; summary.added += result.added;
+          summary.successful++;
+          summary.fetched += result.fetched;
+          summary.added += result.added;
         } catch (error) {
+          const message = error.message || String(error);
           summary.failed++;
+          const source = db.prepare("SELECT name FROM sources WHERE id=?").get(feed.id);
+          summary.failures.push({ source_id: feed.id, source_name: source?.name || ("Source #" + feed.id), error: message });
           db.prepare("INSERT INTO error_logs (stage,message,details) VALUES (?,?,?)")
-            .run("source-collection", error.message || String(error), JSON.stringify({ source_id: feed.id, trigger }));
+            .run("source-collection", message, JSON.stringify({ source_id: feed.id, trigger }));
         }
       }
       db.prepare("INSERT INTO automation_runs (stage,status,summary_json) VALUES (?,?,?)")
-        .run("source-collection", summary.failed ? (summary.sources ? "partial" : "failed") : "completed", JSON.stringify(summary));
+        .run("source-collection", summary.failed ? (summary.successful ? "partial" : "failed") : "completed", JSON.stringify(summary));
       return summary;
     } finally { collectionRunning = false; }
   }
