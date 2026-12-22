@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld("studio", {
   listProjects: () => ipcRenderer.invoke("projects:list"),
   getProject: (id) => ipcRenderer.invoke("projects:get", id),
   createProject: (title) => ipcRenderer.invoke("projects:create", title),
+  listProjectStories: (id) => ipcRenderer.invoke("projects:stories", id),
+  createProjectFromStories: (payload) => ipcRenderer.invoke("projects:create-from-stories", payload),
   listSources: () => ipcRenderer.invoke("sources:list"),
   listStories: () => ipcRenderer.invoke("stories:list"),
   analyzeStories: () => ipcRenderer.invoke("stories:analyze"),
