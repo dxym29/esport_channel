@@ -688,6 +688,15 @@ function initializeDatabase() {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS project_video_discovery_cache (
+      project_id INTEGER NOT NULL,
+      category_key TEXT NOT NULL,
+      query_text TEXT NOT NULL DEFAULT '',
+      items_json TEXT NOT NULL DEFAULT '[]',
+      fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(project_id,category_key),
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS automation_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, stage TEXT NOT NULL, status TEXT NOT NULL,
@@ -1204,30 +1213,52 @@ app.whenReady().then(() => {
     if(!Number.isSafeInteger(id)||id<1||!db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
     const apiKey=String(process.env.YOUTUBE_API_KEY||"").trim();
     if(!apiKey) throw new Error("YOUTUBE_API_KEY မရှိသေးပါ။ YouTube Data API v3 ကို Enable လုပ်ထားသော Google API key ကို project .env ထဲတွင် ထည့်ပါ။");
-    const stories=db.prepare("SELECT c.id,c.title FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank LIMIT 5").all(id);
-    if(!stories.length) throw new Error("ဒီ project ထဲမှာ ရွေးထားတဲ့ သတင်းမရှိသေးပါ။");
-    const results=[];let failed=0;
-    for(const story of stories){
-      const query=String(story.title+" CS2 Counter-Strike 2").slice(0,180);
+    const categories=[
+      {key:"highlights",label:"Match Highlights",query:"Counter-Strike 2 CS2 professional match highlights best plays tournament"},
+      {key:"clutch_ace",label:"Clutch & Ace",query:"CS2 Counter-Strike 2 pro 1vX clutch ace best plays"},
+      {key:"wtf",label:"WTF Moments",query:"CS2 Counter-Strike 2 funny WTF unexpected gameplay moments"},
+      {key:"fails",label:"Fails & Whiffs",query:"CS2 Counter-Strike 2 funny fails whiffs missed shots"},
+      {key:"player",label:"Player & Community Moments",query:"CS2 Counter-Strike 2 pro player reactions interviews funny moments"}
+    ];
+    const cached=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=? AND datetime(fetched_at)>datetime('now','-12 hours')");
+    const saveCache=db.prepare(`INSERT INTO project_video_discovery_cache(project_id,category_key,query_text,items_json,fetched_at)
+      VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,category_key) DO UPDATE SET query_text=excluded.query_text,items_json=excluded.items_json,fetched_at=CURRENT_TIMESTAMP`);
+    const results=[];let failed=0,cacheHits=0;
+    for(const category of categories){
+      const saved=cached.get(id,category.key);
+      if(saved){
+        try{const items=JSON.parse(saved.items_json||"[]");if(Array.isArray(items)){results.push(...items);cacheHits++;continue;}}catch{}
+      }
       const search=async(creativeCommon)=>{
         const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
         endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");
         if(creativeCommon)endpoint.searchParams.set("videoLicense","creativeCommon");
         endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","5");
-        endpoint.searchParams.set("order","relevance");endpoint.searchParams.set("q",query);endpoint.searchParams.set("key",apiKey);
+        endpoint.searchParams.set("order","relevance");endpoint.searchParams.set("q",category.query);endpoint.searchParams.set("key",apiKey);
         const response=await youtubeRequest(endpoint.toString());let data={};try{data=JSON.parse(response.body);}catch{}
         if(response.status<200||response.status>=300)throw new Error(data?.error?.message||("HTTP "+response.status));
         return (data.items||[]).map(item=>({item,creativeCommon}));
       };
       try{
         let matches=await search(true);
-        // Empty CC results: broaden discovery, but never imply those clips are licensed.
         if(!matches.length)matches=await search(false);
-        for(const match of matches){const item=match.item;const videoId=String(item?.id?.videoId||"");if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))continue;const sn=item.snippet||{};results.push({video_id:videoId,story_id:story.id,story_title:story.title,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,800),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:match.creativeCommon?"Creative Commons search filter (verify license)":"General search result — RIGHTS UNVERIFIED",rights_verified:false,url:"https://www.youtube.com/watch?v="+videoId,query});}
-      }catch(error){failed++;console.warn("YouTube clip discovery failed:",error.message);}
+        const items=[];
+        for(const match of matches){
+          const item=match.item,videoId=String(item?.id?.videoId||"");
+          if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))continue;
+          const sn=item.snippet||{};
+          items.push({video_id:videoId,story_id:null,story_title:category.label,content_type:category.label,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,800),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:match.creativeCommon?"Creative Commons search filter (verify license)":"General search result — RIGHTS UNVERIFIED",rights_verified:false,url:"https://www.youtube.com/watch?v="+videoId,query:category.query});
+        }
+        saveCache.run(id,category.key,category.query,JSON.stringify(items));
+        results.push(...items);
+      }catch(error){
+        failed++;console.warn("YouTube "+category.label+" discovery failed:",error.message);
+        const stale=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=?").get(id,category.key);
+        if(stale){try{const items=JSON.parse(stale.items_json||"[]");if(Array.isArray(items))results.push(...items);}catch{}}
+      }
     }
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()];
-    return {items:unique,found:unique.length,failed,stories_searched:stories.length};
+    return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12};
   });
   ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
     const id = Number(projectId);
