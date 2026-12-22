@@ -772,11 +772,11 @@ app.whenReady().then(() => {
       const child=spawn(python,args,{cwd:modelDir,windowsHide:true});
       let stderr="",stdout="",settled=false;
       const timer=setTimeout(()=>{child.kill();finish(new Error(label+" timed out."));},60*60*1000);
-      function finish(error){if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve();}
+      function finish(error, output){if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(output || "");}
       child.stdout.on("data",chunk=>{stdout=(stdout+chunk.toString()).slice(-3000);});
       child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-5000);});
       child.on("error",error=>finish(new Error("Could not start Python ("+python+"): "+error.message)));
-      child.on("close",code=>code===0?resolve(stdout.trim()):finish(new Error(label+" failed (exit "+code+"). "+(stderr||stdout||"No diagnostic output."))));
+      child.on("close",code=>code===0?finish(null,stdout.trim()):finish(new Error(label+" failed (exit "+code+"). "+(stderr||stdout||"No diagnostic output."))));
     });
     try {
       for (let index=0;index<chunks.length;index++) {
@@ -808,7 +808,7 @@ app.whenReady().then(() => {
       const mergeOutput = await runPython(["-c",mergeCode,outputPath,...chunkFiles],"Narration WAV merge");
       if(!fs.existsSync(outputPath)||fs.statSync(outputPath).size<1000) throw new Error("Narration WAV merge did not produce a valid output file.");
       let mergeTiming;
-      try { mergeTiming = JSON.parse(mergeOutput.split(/\\r?\\n/).filter(Boolean).at(-1) || "{}"); }
+      try { mergeTiming = JSON.parse(mergeOutput.split(/\r?\n/).filter(Boolean).at(-1) || "{}"); }
       catch { throw new Error("Narration WAV merge completed, but segment timing data could not be read."); }
       const subtitleSrt = buildAudioAlignedSrt(chunks,mergeTiming.durations);
     } finally {
