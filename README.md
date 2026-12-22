@@ -123,6 +123,10 @@ Important rights safeguards:
 - The automatic visual treatment (gentle still-image motion, restrained colour grading, transitions, and metadata stripping) is for editorial quality and privacy. It is not a copyright workaround and cannot guarantee a claim-free upload.
 - The final human QC rights check remains mandatory. Keep the upload Private until rights and the complete video have been checked.
 
+## Built-in CS2 source discovery
+
+On first launch after this update, the app automatically adds a starter source pack to the existing Sources list without deleting or replacing any source the user already configured. The pack includes HLTV's public news RSS, Valve/Steam's Counter-Strike 2 app news feed, a community-maintained Counter-Strike news feed, and separate Google News RSS searches for CS2 esports, match results/events, roster moves, player/community coverage, and game updates. Active feeds are collected automatically at startup and then at the configured collection interval while the desktop app remains open. Google News is a discovery aggregator: scripts must cite the underlying publisher/article, not treat Google News itself as the original reporting source. Valve's feed is prioritized for official game-update claims.
+
 ## CS2 content discovery and Auto Produce
 
 The project is intended to support several CS2 content formats, not only HLTV-style news: match highlights, clutch/ace plays, WTF moments, fails/whiffs, and player/community moments. The project workspace's **Find CS2 content** action searches those five categories independently. It checks the Creative Commons search filter first and broadens only when no filtered results are found. A Creative Commons search result is not proof of permission; every result remains unverified until the rights holder/license evidence is checked. General results are explicitly marked **RIGHTS UNVERIFIED**. Search results are cached locally for 12 hours per project/category to limit repeated YouTube Data API quota use.
