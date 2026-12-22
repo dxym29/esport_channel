@@ -768,6 +768,7 @@ app.whenReady().then(() => {
     if (!chunks.length) throw new Error("No narration text remained after removing headings.");
     const tempDir=fs.mkdtempSync(path.join(app.getPath("temp"),"cs2-narration-"));
     const chunkFiles=[];
+    let subtitleSrt = "";
     const runPython=(args,label)=>new Promise((resolve,reject)=>{
       const child=spawn(python,args,{cwd:modelDir,windowsHide:true});
       let stderr="",stdout="",settled=false;
@@ -810,14 +811,14 @@ app.whenReady().then(() => {
       let mergeTiming;
       try { mergeTiming = JSON.parse(mergeOutput.split(/\r?\n/).filter(Boolean).at(-1) || "{}"); }
       catch { throw new Error("Narration WAV merge completed, but segment timing data could not be read."); }
-      const subtitleSrt = buildAudioAlignedSrt(chunks,mergeTiming.durations);
+      subtitleSrt = buildAudioAlignedSrt(chunks,mergeTiming.durations);
     } finally {
       try { fs.rmSync(tempDir,{recursive:true,force:true}); } catch {}
     }
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,subtitle_srt,audio_path,audio_voice,audio_generated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)
-      ON CONFLICT(project_id) DO UPDATE SET subtitle_srt=excluded.subtitle_srt,audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,sourceScriptText,subtitleSrt,outputPath,voice);
+      ON CONFLICT(project_id) DO UPDATE SET script_text=excluded.script_text,subtitle_srt=excluded.subtitle_srt,audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,sourceScriptText,subtitleSrt,outputPath,voice);
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
-    return {canceled:false,audio_path:outputPath,audio_voice:voice,subtitle_srt:subtitleSrt,subtitle_cue_count:subtitleSrt.split(/\\n\\n/).length};
+    return {canceled:false,audio_path:outputPath,audio_voice:voice,subtitle_srt:subtitleSrt,subtitle_cue_count:subtitleSrt.split(/\n\n/).length};
   });
   ipcMain.handle("projects:audio:open", async (_event, payload) => {
     const projectId=Number(payload?.projectId);
