@@ -484,7 +484,7 @@ function readWavDuration(filePath) {
 
 function runChildProcess(executable, args, options = {}) {
   return new Promise((resolve, reject) => {
-    const { timeoutMs = 2 * 60 * 60 * 1000, ...spawnOptions } = options;
+    const { timeoutMs = 2 * 60 * 60 * 1000, onOutput, ...spawnOptions } = options;
     const child = spawn(executable, args, { windowsHide: true, ...spawnOptions });
     let stdout = "", stderr = "", settled = false;
     const timer = setTimeout(() => {
@@ -497,8 +497,8 @@ function runChildProcess(executable, args, options = {}) {
       clearTimeout(timer);
       error ? reject(error) : resolve({ stdout: stdout.trim(), stderr: stderr.trim() });
     }
-    child.stdout?.on("data", chunk => { stdout = (stdout + chunk.toString()).slice(-12000); });
-    child.stderr?.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
+    child.stdout?.on("data", chunk => { const value=chunk.toString();stdout=(stdout+value).slice(-12000);try{onOutput?.(value,"stdout");}catch{} });
+    child.stderr?.on("data", chunk => { const value=chunk.toString();stderr=(stderr+value).slice(-12000);try{onOutput?.(value,"stderr");}catch{} });
     child.on("error", error => finish(new Error("Could not start " + executable + ": " + error.message)));
     child.on("close", code => code === 0 ? finish() : finish(new Error(path.basename(executable) + " failed (exit " + code + "): " + (stderr || stdout || "No diagnostic output."))));
   });
@@ -638,6 +638,87 @@ function emitYouTubeProgress(projectId, progress) {
 function emitMomentProgress(projectId, progress) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("moments:discovery:progress", { projectId, ...progress });
 }
+async function resolveYtDlp() {
+  const directCandidates=[];
+  const configured=String(process.env.YTDLP_PATH||"").trim().replace(/^"|"$/g,"");
+  if(configured)directCandidates.push({executable:configured,args:[],kind:"executable"});
+  directCandidates.push({executable:"yt-dlp",args:[],kind:"executable"});
+  for(const candidate of directCandidates){
+    try{await runChildProcess(candidate.executable,[...candidate.args,"--version"],{timeoutMs:20000});return candidate;}catch{}
+  }
+  const pythonCandidates=[];
+  const configuredPython=String(process.env.NARA_PYTHON||"").trim().replace(/^"|"$/g,"");
+  if(configuredPython)pythonCandidates.push({executable:configuredPython,prefix:[]});
+  pythonCandidates.push({executable:"py",prefix:["-3.11"]},{executable:"python",prefix:[]},{executable:"py",prefix:[]},{executable:"python3",prefix:[]});
+  const unique=[];
+  const seen=new Set();
+  for(const candidate of pythonCandidates){const key=candidate.executable+"|"+candidate.prefix.join(" ");if(!seen.has(key)){seen.add(key);unique.push(candidate);}}
+  for(const candidate of unique){
+    try{
+      await runChildProcess(candidate.executable,[...candidate.prefix,"-m","yt_dlp","--version"],{timeoutMs:20000});
+      return {executable:candidate.executable,args:[...candidate.prefix,"-m","yt_dlp"],kind:"python"};
+    }catch{}
+  }
+  let installed=false,lastError="";
+  for(const candidate of unique){
+    try{
+      emitMomentProgress(0,{status:"installing_downloader",message:"Video clip downloader ကို Python ထဲ အလိုအလျောက်ပြင်ဆင်နေသည်…"});
+      await runChildProcess(candidate.executable,[...candidate.prefix,"-m","pip","install","--user","--upgrade","yt-dlp[default]"],{timeoutMs:240000});
+      await runChildProcess(candidate.executable,[...candidate.prefix,"-m","yt_dlp","--version"],{timeoutMs:20000});
+      installed=true;
+      return {executable:candidate.executable,args:[...candidate.prefix,"-m","yt_dlp"],kind:"python"};
+    }catch(error){lastError=String(error.message||error);}
+  }
+  if(!installed)throw new Error("အလိုအလျောက် Video downloader ပြင်ဆင်မရပါ။ Python 3.11/3.14 နှင့် pip ရှိမရှိစစ်ပါ။ "+lastError.slice(0,400));
+}
+function formatYtDlpTime(seconds) {
+  const value=Math.max(0,Number(seconds)||0);
+  const hours=Math.floor(value/3600),minutes=Math.floor((value%3600)/60),secs=value%60;
+  return String(hours).padStart(2,"0")+":"+String(minutes).padStart(2,"0")+":"+secs.toFixed(3).padStart(6,"0");
+}
+async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId,downloader,onProgress) {
+  if(!item||item.youtube_license!=="creativeCommon"||item.rights_verified!==true)throw new Error("Video is not verified as Creative Commons by YouTube.");
+  const start=Number(moment?.start_seconds),end=Number(moment?.end_seconds);
+  const length=end-start;
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||length<6||length>45)throw new Error("Moment duration must be between 6 and 45 seconds.");
+  if(Number(item.duration_seconds)>0&&end>Number(item.duration_seconds)+1)throw new Error("Moment timestamp exceeds the source video duration.");
+  const videoDir=path.join(app.getPath("userData"),"media","project-"+projectId,"visuals");
+  fs.mkdirSync(videoDir,{recursive:true});
+  const base="MOMENT-"+item.video_id+"-"+Math.round(start*10)+"-"+Math.round(end*10);
+  const existing=db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND original_name=? LIMIT 1").get(projectId,base+".mp4");
+  if(existing&&fs.existsSync(existing.file_path))return {reused:true,visual:existing};
+  const outputTemplate=path.join(videoDir,base+".%(ext)s");
+  const args=[
+    "--no-warnings","--no-progress","--newline","--no-playlist",
+    "--format","bv*[height<=1080]+ba/b[height<=1080]",
+    "--download-sections","*"+formatYtDlpTime(start)+"-"+formatYtDlpTime(end),
+    "--force-keyframes-at-cuts","--merge-output-format","mp4","--remux-video","mp4",
+    "--output",outputTemplate,"--js-runtimes","node","--remote-components","ejs:github",item.url
+  ];
+  onProgress?.({status:"downloading",title:item.title,moment:moment.headline_en,start_seconds:start,end_seconds:end});
+  await runChildProcess(downloader.executable,[...downloader.args,...args],{
+    timeoutMs:25*60*1000,
+    onOutput:(chunk)=>{
+      const lines=String(chunk).split(/\r?\n/);
+      for(const line of lines){if(/\\[download\\]\\s+\\d+(?:\\.\\d+)?%/.test(line))onProgress?.({status:"downloading",title:item.title,message:line.trim().slice(-160)});}
+    }
+  });
+  const matches=fs.readdirSync(videoDir).filter(name=>name.startsWith(base+".")&&!name.endsWith(".part")&&/\.(mp4|mkv|webm|mov|m4v)$/i.test(name));
+  if(!matches.length)throw new Error("yt-dlp finished but no video clip file was produced.");
+  const downloaded=path.join(videoDir,matches[0]);
+  const stat=fs.statSync(downloaded);
+  if(!stat.isFile()||stat.size<10000||stat.size>1024*1024*1024)throw new Error("Downloaded clip has an invalid file size.");
+  const targetExt=path.extname(downloaded).toLowerCase();
+  const finalName=base+targetExt;
+  const finalPath=path.join(videoDir,finalName);
+  if(downloaded!==finalPath)fs.renameSync(downloaded,finalPath);
+  const order=Number(db.prepare("SELECT COALESCE(MAX(sort_order),0) AS n FROM project_visuals WHERE project_id=?").get(projectId).n)+1;
+  const result=db.prepare("INSERT INTO project_visuals(project_id,file_path,original_name,sort_order,media_type,start_seconds,duration_seconds,story_candidate_id,transition_type) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(projectId,finalPath,finalName,order,"video",0,Math.round(length*1000)/1000,storyCandidateId,"fade");
+  db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(projectId);
+  return {reused:false,visual:db.prepare("SELECT * FROM project_visuals WHERE id=?").get(Number(result.lastInsertRowid))};
+}
+
 
 function initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
