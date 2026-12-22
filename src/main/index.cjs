@@ -1386,9 +1386,8 @@ app.whenReady().then(() => {
         // Do not mirror gameplay automatically because that reverses HUD/map information.
         let filters = "trim=start=" + start.toFixed(3) + ":duration=" + sceneDuration.toFixed(6) + ",setpts=PTS-STARTPTS";
         if (mediaType === "image") {
-          const zoomFrames = Math.max(1, Math.round(sceneDuration * 30));
           filters += ",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080," +
-            "zoompan=z='min(zoom+0.00035,1.045)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=" + zoomFrames + ":s=1920x1080:fps=30";
+            "zoompan=z='min(zoom+0.00035,1.045)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30";
         } else {
           filters += ",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080";
         }
@@ -1453,7 +1452,7 @@ app.whenReady().then(() => {
         const st=(v.media_type||"image")==="video"?Math.max(0,Number(v.start_seconds||0)):0;
         let chain="["+i+":v]trim=start="+st.toFixed(3)+":duration="+durations[i].toFixed(6)+",setpts=PTS-STARTPTS";
         if((v.media_type||"image")==="image"){
-          chain+=",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,zoompan=z='min(zoom+0.00035,1.04)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d="+Math.max(1,Math.round(durations[i]*30))+":s=1920x1080:fps=30";
+          chain+=",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,zoompan=z='min(zoom+0.00035,1.04)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30";
         }else{
           chain+=",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30";
         }
