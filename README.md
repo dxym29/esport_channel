@@ -78,7 +78,7 @@ Actual speed and pronunciation depend on the PC and text; listen to the generate
 
 ## Local FFmpeg video rendering
 
-The project workspace can import still images and video clips that you own or are licensed to use, copy them into the local project media folder, and assemble a 1080p / 30 fps MP4 from the ordered timeline, generated Nara WAV narration, and Myanmar SRT subtitles. Timeline items currently receive equal portions of the narration duration; short video clips loop to fill their slot. Use the up/down controls to reorder items. Supported still images: JPG, JPEG, PNG, WEBP, BMP. Supported video: MP4, MOV, M4V, MKV, WEBM, AVI. The renderer uses CPU-based H.264 (libx264) and AAC encoding; it does not download third-party footage automatically.
+The project workspace can import still images and video clips that you own or are licensed to use, copy them into the local project media folder, and assemble a 1080p / 30 fps MP4 from the ordered timeline, generated Nara WAV narration, and Myanmar SRT subtitles. Each item can have a custom scene duration; duration 0 means Auto and shares the remaining narration time evenly. Video clips also support a source start/in-point in seconds. All-custom durations must add up to the narration length. Use the up/down controls to reorder items; short clips loop to fill their assigned scene. Supported still images: JPG, JPEG, PNG, WEBP, BMP. Supported video: MP4, MOV, M4V, MKV, WEBM, AVI. The renderer uses CPU-based H.264 (libx264) and AAC encoding; it does not download third-party footage automatically.
 
 ### Windows setup
 
@@ -94,7 +94,7 @@ The project workspace can import still images and video clips that you own or ar
    ```
 4. Restart npm run start. In a project, import owned/licensed still images and match clips, arrange the timeline with the up/down controls, confirm the narration WAV and SRT, then click Render MP4. The output location is selected in the save dialog and can be reopened from the project workspace.
 
-The renderer now supports a basic ordered mixed-media timeline of still images and user-imported video clips. Per-item custom in/out points, transitions, CS2 demo parsing, motion graphics, Shorts, and word-level subtitle alignment are not implemented yet. Rendering may take substantial time on a CPU-only PC. Check the complete MP4, subtitle readability, image rights, audio, and factual accuracy manually before publishing.
+The renderer now supports a basic ordered mixed-media timeline of still images and user-imported video clips. Per-item video source in-points and scene durations are supported. End points are derived from source start plus scene duration. Transitions, CS2 demo parsing, motion graphics, Shorts, and word-level subtitle alignment are not implemented yet. Rendering may take substantial time on a CPU-only PC. Check the complete MP4, subtitle readability, image rights, audio, and factual accuracy manually before publishing.
 
 ## Current foundation
 
