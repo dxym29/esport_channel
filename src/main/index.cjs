@@ -594,6 +594,15 @@ function initializeDatabase() {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS project_publish (
+      project_id INTEGER PRIMARY KEY,
+      video_title TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      privacy_status TEXT NOT NULL DEFAULT 'private',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS project_qc (
       project_id INTEGER PRIMARY KEY,
       checks_json TEXT NOT NULL DEFAULT '{}',
@@ -945,6 +954,28 @@ app.whenReady().then(() => {
     if (result.canceled || !result.filePath) return { canceled:true };
     fs.writeFileSync(result.filePath, subtitleSrt.replace(/\n/g,"\r\n"), "utf8");
     return { canceled:false, filePath:result.filePath };
+  });
+  ipcMain.handle("projects:publish-metadata:get", (_event, projectId) => {
+    const id = Number(projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    const row = db.prepare("SELECT * FROM project_publish WHERE project_id=?").get(id);
+    let tags = [];
+    try { tags = JSON.parse(row?.tags_json || "[]"); } catch {}
+    return { title:row?.video_title || "", description:row?.description || "", tags:Array.isArray(tags)?tags:[], privacy_status:row?.privacy_status || "private" };
+  });
+  ipcMain.handle("projects:publish-metadata:save", (_event, payload) => {
+    const id = Number(payload?.projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    const title = String(payload?.title || "").trim();
+    const description = String(payload?.description || "").trim();
+    const tags = Array.isArray(payload?.tags) ? [...new Set(payload.tags.map(tag=>String(tag).trim()).filter(Boolean))].slice(0,30) : [];
+    const privacy = ["private","unlisted"].includes(payload?.privacy_status) ? payload.privacy_status : "private";
+    if (!title || title.length > 100) throw new Error("YouTube title is required and must be 100 characters or fewer.");
+    if (description.length > 5000) throw new Error("Description must be 5,000 characters or fewer.");
+    if (tags.some(tag=>tag.length>30)) throw new Error("Each tag must be 30 characters or fewer.");
+    db.prepare(`INSERT INTO project_publish (project_id,video_title,description,tags_json,privacy_status,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)
+      ON CONFLICT(project_id) DO UPDATE SET video_title=excluded.video_title,description=excluded.description,tags_json=excluded.tags_json,privacy_status=excluded.privacy_status,updated_at=CURRENT_TIMESTAMP`).run(id,title,description,JSON.stringify(tags),privacy);
+    return {title,description,tags,privacy_status:privacy};
   });
   ipcMain.handle("projects:qc:get", (_event, projectId) => {
     const id = Number(projectId);
