@@ -687,9 +687,10 @@ async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId
   const base="MOMENT-"+item.video_id+"-"+Math.round(start*10)+"-"+Math.round(end*10);
   const existing=db.prepare("SELECT * FROM project_visuals WHERE project_id=?").all(projectId).find(row=>String(row.original_name||"").startsWith(base+".")&&fs.existsSync(row.file_path));
   if(existing)return {reused:true,visual:existing};
+  for(const orphan of fs.readdirSync(videoDir).filter(name=>name.startsWith(base+"."))){try{fs.rmSync(path.join(videoDir,orphan),{force:true});}catch{}}
   const outputTemplate=path.join(videoDir,base+".%(ext)s");
   const args=[
-    "--no-warnings","--no-progress","--newline","--no-playlist",
+    "--no-warnings","--no-progress","--newline","--no-playlist","--force-overwrites",
     "--format","bv*[height<=1080]+ba/b[height<=1080]",
     "--download-sections","*"+formatYtDlpTime(start)+"-"+formatYtDlpTime(end),
     "--force-keyframes-at-cuts","--merge-output-format","mp4","--remux-video","mp4",
@@ -703,7 +704,7 @@ async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId
       for(const line of lines){if(/\[download\]\s+\d+(?:\.\d+)?%/.test(line))onProgress?.({status:"downloading",title:item.title,message:line.trim().slice(-160)});}
     }
   });
-  const matches=fs.readdirSync(videoDir).filter(name=>name.startsWith(base+".")&&!name.endsWith(".part")&&/\.(mp4|mkv|webm|mov|m4v)$/i.test(name));
+  const matches=fs.readdirSync(videoDir).filter(name=>name.startsWith(base+".")&&!name.endsWith(".part")&&/\.(mp4|mkv|webm|mov|m4v)$/i.test(name)).sort((a,b)=>Number(path.extname(a).toLowerCase()!==".mp4")-Number(path.extname(b).toLowerCase()!==".mp4"));
   if(!matches.length)throw new Error("yt-dlp finished but no video clip file was produced.");
   const downloaded=path.join(videoDir,matches[0]);
   const stat=fs.statSync(downloaded);
