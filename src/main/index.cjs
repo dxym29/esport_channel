@@ -1886,7 +1886,7 @@ app.whenReady().then(() => {
         const scoreSources = new Map();
         let fullTextCount = 0;
         for (const row of evidence) {
-          if (row.article_text) fullTextCount++;
+          if (row.article_text && !/YouTube video metadata only|YouTube video analyzed by Gemini/i.test(String(row.article_fetch_error||""))) fullTextCount++;
           const text = [row.title,row.description,row.article_title,row.article_text].join(" ");
           if (!/(\bvs\.?\b|\bdefeated\b|\bbeats?\b|\bwon\b|\bmatch\b|\bfinal\b|\bscore\b|\bmap\b)/i.test(text)) continue;
           const matches = [...text.matchAll(scorePattern)].map(match => match[1] + "-" + match[2]);
@@ -1908,15 +1908,22 @@ app.whenReady().then(() => {
           state = "score_agreement_unverified";
           summary += " The same score string appears in multiple article domains. It remains a candidate claim, not verified match data.";
         }
-        const evidenceCards = evidence.map(row => ({
-          source_name: String(row.source_name || "Unknown source"),
-          url: String(row.url || ""),
-          article_title: String(row.article_title || row.title || ""),
-          fetched: Boolean(row.article_text),
-          fetch_error: String(row.article_fetch_error || ""),
-          published_at: String(row.published_at || ""),
-          excerpt: String(row.article_text || row.description || "").slice(0, 700)
-        }));
+        const evidenceCards = evidence.map(row => {
+          const fetchError=String(row.article_fetch_error||"");
+          const videoAnalyzed=/YouTube video analyzed by Gemini/i.test(fetchError);
+          const metadataOnly=/YouTube video metadata only/i.test(fetchError);
+          return {
+            source_name: String(row.source_name || "Unknown source"),
+            url: String(row.url || ""),
+            article_title: String(row.article_title || row.title || ""),
+            fetched: Boolean(row.article_text)&&!videoAnalyzed&&!metadataOnly,
+            video_analyzed: videoAnalyzed,
+            metadata_only: metadataOnly,
+            fetch_error: fetchError,
+            published_at: String(row.published_at || ""),
+            excerpt: String(row.article_text || row.description || "").slice(0, 700)
+          };
+        });
         update.run(state,summary,JSON.stringify(claims),JSON.stringify(evidenceCards),item.id);
       }
     });
