@@ -483,12 +483,13 @@ function readWavDuration(filePath) {
 
 function runChildProcess(executable, args, options = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { windowsHide: true, ...options });
+    const { timeoutMs = 2 * 60 * 60 * 1000, ...spawnOptions } = options;
+    const child = spawn(executable, args, { windowsHide: true, ...spawnOptions });
     let stdout = "", stderr = "", settled = false;
     const timer = setTimeout(() => {
       child.kill();
       finish(new Error("Process timed out."));
-    }, options.timeoutMs || 2 * 60 * 60 * 1000);
+    }, timeoutMs);
     function finish(error) {
       if (settled) return;
       settled = true;
@@ -979,7 +980,9 @@ app.whenReady().then(() => {
     if (!project) throw new Error("Project not found.");
     const scriptRow = db.prepare("SELECT audio_path,subtitle_srt FROM project_scripts WHERE project_id=?").get(projectId);
     if (!scriptRow?.audio_path || !fs.existsSync(scriptRow.audio_path)) throw new Error("Generate and save the narration WAV before rendering.");
-    if (!scriptRow.subtitle_srt?.trim()) throw new Error("Generate or save Myanmar SRT subtitles before rendering.");
+    const subtitleSrt = String(payload?.subtitleSrt ?? scriptRow?.subtitle_srt ?? "");
+    if (!subtitleSrt.trim()) throw new Error("Generate or save Myanmar SRT subtitles before rendering.");
+    if (subtitleSrt.length > 500000) throw new Error("Subtitle file is too large.");
     const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
     if (!visuals.length) throw new Error("Import at least one owned or licensed still image before rendering.");
     for (const visual of visuals) if (!fs.existsSync(visual.file_path)) throw new Error("Missing visual file: " + visual.original_name + ". Remove and import it again.");
@@ -997,7 +1000,7 @@ app.whenReady().then(() => {
     const outputPath = path.resolve(save.filePath);
     const tempDir = fs.mkdtempSync(path.join(app.getPath("temp"), "cs2-video-"));
     try {
-      fs.writeFileSync(path.join(tempDir, "subtitles.srt"), scriptRow.subtitle_srt.replace(/\r/g, ""), "utf8");
+      fs.writeFileSync(path.join(tempDir, "subtitles.srt"), subtitleSrt.replace(/\r/g, ""), "utf8");
       const args = ["-hide_banner", "-y"];
       const segmentDuration = duration / visuals.length;
       visuals.forEach((visual, index) => {
