@@ -22,6 +22,9 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [sources, setSources] = useState([]);
   const [stories, setStories] = useState([]);
+  const [storyFilter, setStoryFilter] = useState("all");
+  const [storyAnalysisBusy, setStoryAnalysisBusy] = useState(false);
+  const [storyAnalysisMessage, setStoryAnalysisMessage] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
   const [sourceDraft, setSourceDraft] = useState(blankSource);
@@ -43,6 +46,16 @@ export default function App() {
     refresh();
     window.studio.getAutomationSettings().then(setAutomationSettings).catch(err => setAutomationMessage(err.message || "Could not load automation settings."));
   }, []);
+
+  async function analyzeStories() {
+    setStoryAnalysisBusy(true); setStoryAnalysisMessage("");
+    try {
+      const result = await window.studio.analyzeStories();
+      await refresh();
+      setStoryAnalysisMessage(`Analyzed ${result.analyzed} new stories · ${result.total} total.`);
+    } catch (err) { setStoryAnalysisMessage(err.message || "Story analysis failed."); }
+    finally { setStoryAnalysisBusy(false); }
+  }
 
   async function saveAutomationSettings(event) {
     event.preventDefault(); setAutomationMessage("");
@@ -143,10 +156,12 @@ export default function App() {
           </div>}
 
           {page === "Stories" && <div className="panel full-panel source-panel">
-            <div className="panel-heading"><div><h2>Collected story inbox</h2><p>Feed entries are grouped by canonical URL so the same link from multiple sources appears once.</p></div><button className="secondary-button" onClick={refresh}>Refresh inbox</button></div>
-            <div className="source-summary"><div><b>{stories.length}</b><span>UNIQUE STORIES</span></div><div><b>{stories.filter(item => Number(item.source_count) > 1).length}</b><span>CROSS-SOURCE MATCHES</span></div><div><b>{stories.reduce((sum,item) => sum + Number(item.source_count || 0),0)}</b><span>SOURCE LINKS</span></div></div>
+            <div className="panel-heading"><div><h2>Collected story inbox</h2><p>Local triage checks CS2 relevance and priority. Uncertain items stay in Review.</p></div><div className="story-toolbar"><button className="secondary-button" onClick={refresh}>Refresh</button><button className="primary-button small" disabled={storyAnalysisBusy || !stories.length} onClick={analyzeStories}>{storyAnalysisBusy ? "Analyzing…" : "Analyze stories"}</button></div></div>
+            <div className="source-summary"><div><b>{stories.length}</b><span>UNIQUE STORIES</span></div><div><b>{stories.filter(item => Number(item.source_count) > 1).length}</b><span>CROSS-SOURCE MATCHES</span></div><div><b>{stories.filter(item => item.relevance === "relevant").length}</b><span>CS2 RELEVANT</span></div><div><b>{stories.filter(item => item.relevance === "review" || item.relevance === "pending").length}</b><span>NEEDS REVIEW</span></div></div>
+            {storyAnalysisMessage && <p className="story-analysis-message">{storyAnalysisMessage}</p>}
+            <div className="story-filters">{[["all","All"],["relevant","CS2 relevant"],["review","Needs review"],["irrelevant","Filtered out"]].map(([value,label]) => <button key={value} className={storyFilter === value ? "story-filter active" : "story-filter"} onClick={() => setStoryFilter(value)}>{label}</button>)}</div>
             {stories.length === 0 ? <div className="empty-state"><div className="empty-icon"><FileVideo2 size={24} /></div><h3>No collected stories yet</h3><p>Run RSS collection from Settings or collect a feed from the Sources page.</p></div> :
-              <div className="source-list">{stories.map(story => <div className="source-row" key={story.id}><div className="source-symbol"><FileVideo2 size={17} /></div><div className="source-info"><div className="source-title"><b>{story.title}</b><span className="source-state active">{story.source_count} source{Number(story.source_count) === 1 ? "" : "s"}</span></div><small>{story.published_at || "Publication date unavailable"} · {story.source_names || "Unknown source"}</small>{story.description && <p>{story.description.slice(0, 420)}{story.description.length > 420 ? "…" : ""}</p>}<small>{story.canonical_url}</small></div><div className="source-actions"><button className="icon-button" title="Open story" onClick={() => window.studio.openExternal(story.canonical_url)}><ExternalLink size={15} /></button></div></div>)}</div>}
+              <div className="source-list">{stories.filter(story => storyFilter === "all" || (storyFilter === "review" ? story.relevance === "review" || story.relevance === "pending" : story.relevance === storyFilter)).map(story => <div className="source-row story-row" key={story.id}><div className="source-symbol"><FileVideo2 size={17} /></div><div className="source-info"><div className="source-title"><b>{story.title}</b><span className="source-state active">{story.source_count} source{Number(story.source_count) === 1 ? "" : "s"}</span><span className={"story-state " + (story.relevance || "pending")}>{story.relevance || "pending"}</span></div><small>{story.category || "Unclassified"} · {story.published_at || "Publication date unavailable"} · {story.source_names || "Unknown source"}</small>{story.description && <p>{story.description.slice(0, 420)}{story.description.length > 420 ? "…" : ""}</p>}<div className="story-meta"><span>Priority {story.importance || "—"}/5</span><span>Confidence: {story.confidence || "—"}</span><span>Signals: {story.matched_terms ? JSON.parse(story.matched_terms).slice(0,5).join(", ") || "none" : "none"}</span></div><small>{story.canonical_url}</small></div><div className="source-actions"><button className="icon-button" title="Open story" onClick={() => window.studio.openExternal(story.canonical_url)}><ExternalLink size={15} /></button></div></div>)}</div>}
           </div>}
           {page === "Sources" && <div className="panel full-panel source-panel">
             <div className="panel-heading"><div><h2>Source library</h2><p>Keep track of the references used for CS2 recaps. Saved locally on this PC.</p></div><button className="primary-button small" onClick={() => openSource()}><Plus size={15} /> Add source</button></div>
