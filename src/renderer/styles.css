@@ -274,3 +274,5 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .shorts-panel{display:grid;gap:11px;margin-top:14px;padding:13px;border:1px solid #35404d;border-radius:7px;background:#111821}.shorts-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(max-width:650px){.shorts-controls{grid-template-columns:1fr}}
 
 .publish-auth-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;border:1px solid #35404d;border-radius:7px;background:#111821}.publish-auth-row>div:first-child{display:grid;gap:4px}.publish-auth-row small{color:var(--muted,#9aa6b2);font-size:12px}
+
+.upload-progress{margin-top:12px;padding:12px;border:1px solid var(--border-color,#293241);border-radius:10px}.upload-progress-label{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px}.upload-progress-track{height:7px;border-radius:99px;background:rgba(127,140,160,.18);overflow:hidden}.upload-progress-track span{display:block;height:100%;background:var(--accent,#6d8cff);transition:width .2s}.upload-progress small{display:block;margin-top:7px;color:var(--muted,#9aa4b2)}
