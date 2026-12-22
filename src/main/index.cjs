@@ -312,7 +312,8 @@ app.whenReady().then(() => {
         const candidate = findCandidate.get(canonicalUrl);
         const sourceItem = findSourceItem.get(Number(id), item.url);
         linkCandidate.run(candidate.id, Number(id), sourceItem?.id || null, source.name, source.url);
-        const classification = classifyStory(item.title,item.description,source.name,source.url);
+        const sourceContext = db.prepare("SELECT GROUP_CONCAT(DISTINCT source_name) AS names,GROUP_CONCAT(DISTINCT source_url) AS urls FROM story_candidate_sources WHERE candidate_id=?").get(candidate.id);
+        const classification = classifyStory(item.title,item.description,sourceContext?.names || "",sourceContext?.urls || "");
         updateClassification.run(classification.category,classification.relevance,classification.importance,
           classification.confidence,classification.score,JSON.stringify(classification.matched_terms),candidate.id);
       }
