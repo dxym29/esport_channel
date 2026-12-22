@@ -288,9 +288,9 @@ app.whenReady().then(() => {
         let state = domains.length > 1 ? "multi_source_unverified" : domains.length === 1 ? "single_source" : "needs_sources";
         let summary = domains.length ? domains.length + " article domain(s) linked. Domain count alone does not prove independent reporting or factual agreement." : "No usable article URLs were found. Claims remain unverified.";
         const supported = claims.filter(claim => claim.source_count >= 2);
-        if (scoreSources.size > 1 && [...scoreSources.values()].some(set => set.size > 0)) {
-          state = "conflict";
-          summary = "Different score strings appear in linked source text. This may reflect map scores or unrelated numbers; manual verification is required.";
+        if (scoreSources.size > 1) {
+          state = "multiple_score_candidates_review";
+          summary = "Several score-like strings appear in linked articles. They may be individual map scores rather than a contradiction; manual review is required.";
         } else if (supported.length) {
           state = "score_agreement_unverified";
           summary = "The same score string appears in multiple article domains. It is a candidate claim only, not verified match data.";
