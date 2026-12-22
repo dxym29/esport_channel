@@ -18,6 +18,17 @@ npm run start
 
 `npm run start` launches the Vite development server and opens the Electron desktop window. This repository currently targets development mode only; there is intentionally no EXE packaging or distribution script.
 
+## Gemini recap script setup
+
+1. Copy `.env.example` to a new file named `.env` in the repository root.
+2. Open `.env` and paste your Google AI Studio API key into `GEMINI_API_KEY`.
+3. Keep `.env` private. It is ignored by Git and must never be committed or shared.
+4. Run `npm run start`, open a recap project, and choose **Generate with Gemini**.
+
+Default model: `gemini-3.8-flash`. You can change it with `GEMINI_MODEL`. The script generator sends cleaned source article text to Gemini, requests structured JSON, and saves the Burmese narration and linked source references in the existing local SQLite database. Stories without usable source text are excluded; reported claims must remain attributed and all generated scripts still require human fact-check and QC.
+
+The Gemini API call is made directly from the Electron main process over HTTPS. The API key is sent in the request header and is not stored in the SQLite database or renderer UI. API usage may incur charges or be subject to free-tier limits under your Google AI Studio account; check your account's current usage and billing before repeated generation.
+
 ## Current foundation
 
 - Electron main process with isolated renderer and preload bridge
