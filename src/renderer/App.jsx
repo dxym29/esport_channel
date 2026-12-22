@@ -38,6 +38,10 @@ export default function App() {
   const [renderBusy, setRenderBusy] = useState(false);
   const [renderMessage, setRenderMessage] = useState("");
   const [renderPath, setRenderPath] = useState("");
+  const [qcChecks, setQcChecks] = useState({facts:false,narration:false,subtitles:false,visuals:false,rights:false,full_playback:false});
+  const [qcApproved, setQcApproved] = useState(false);
+  const [qcMessage, setQcMessage] = useState("");
+  const [qcBusy, setQcBusy] = useState(false);
   const [scriptBusy, setScriptBusy] = useState(false);
   const [scriptMessage, setScriptMessage] = useState("");
   const [selectionMessage, setSelectionMessage] = useState("");
@@ -153,6 +157,10 @@ export default function App() {
       const savedScript = await window.studio.getProjectScript(project.id);
       setProjectVisuals(await window.studio.listProjectVisuals(project.id));
       setRenderPath(savedScript?.video_path || "");
+      const qc = await window.studio.getProjectQC(project.id);
+      setQcChecks(qc.checks || {facts:false,narration:false,subtitles:false,visuals:false,rights:false,full_playback:false});
+      setQcApproved(Boolean(qc.approved));
+      setQcMessage(qc.approved ? "ဤ MP4 ကို QC အတည်ပြုပြီးဖြစ်သည်။" : "QC မပြီးသေးပါ သို့မဟုတ် လက်ရှိ MP4 အတွက် approval မရှိပါ။");
       setRenderMessage(savedScript?.video_path ? "Previously rendered MP4 is saved for this project." : "");
       setProjectScript(savedScript?.script_text || "");
       setSubtitleSrt(savedScript?.subtitle_srt || "");
@@ -297,6 +305,20 @@ export default function App() {
     } catch (err) { setRenderMessage(err.message || "Video render failed."); }
     finally { setRenderBusy(false); }
   }
+  async function saveProjectQC() {
+    if (!selectedProject) return;
+    setQcBusy(true); setQcMessage("");
+    try { const result = await window.studio.saveProjectQC({projectId:selectedProject.id,checks:qcChecks}); setQcChecks(result.checks || qcChecks); setQcApproved(false); setQcMessage("QC checklist ကို သိမ်းပြီးပါပြီ။"); }
+    catch (err) { setQcMessage(err.message || "Could not save QC checklist."); }
+    finally { setQcBusy(false); }
+  }
+  async function approveProjectQC() {
+    if (!selectedProject) return;
+    setQcBusy(true); setQcMessage("");
+    try { const result = await window.studio.approveProjectQC(selectedProject.id); setQcApproved(Boolean(result.approved)); setQcMessage("လက်ရှိ MP4 ကို QC အတည်ပြုပြီးပါပြီ။ YouTube သို့ အလိုအလျောက်မတင်သေးပါ။"); }
+    catch (err) { setQcMessage(err.message || "QC approval failed."); }
+    finally { setQcBusy(false); }
+  }
   async function openRenderedVideo() {
     if (!renderPath) return;
     try { await window.studio.openProjectVideo({filePath:renderPath}); }
@@ -421,6 +443,13 @@ export default function App() {
                 <p className="narration-note">MP4 output: 1080p · 30 fps · H.264/AAC · Myanmar SRT burned in. Timeline items play in order. Set video Start (s) to choose the source in-point; set Duration (s) to choose each scene length. Duration 0 means Auto, sharing the remaining narration time equally. Custom durations must fit the narration length. Short clips loop to fill their slot. Reorder with ↑ / ↓. CPU rendering may take time.</p>
               </div>
               <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
+               <div className="qc-panel">
+                 <div className="subtitle-heading"><div><b>Final video QC · Approval gate</b><small>လက်ရှိ MP4 ကို စစ်ဆေးပြီးမှ Approve လုပ်ပါ။ ပြန် Render လုပ်လျှင် ယခင် approval မသက်ဆိုင်တော့ပါ။</small></div><span className={qcApproved ? "qc-state approved" : "qc-state"}>{qcApproved ? "APPROVED" : "NOT APPROVED"}</span></div>
+                 <div className="qc-checklist">{[["facts","သတင်းအချက်အလက်နှင့် score များကို ရင်းမြစ်နှင့် တိုက်စစ်ပြီးပြီ"],["narration","Narration အသံကို နားထောင်စစ်ပြီးပြီ"],["subtitles","စာတန်းနှင့် timing ကို စစ်ပြီးပြီ"],["visuals","Visual နှင့် Story ချိတ်ဆက်မှုကို စစ်ပြီးပြီ"],["rights","Media အသုံးပြုခွင့်ရှိကြောင်း အတည်ပြုပြီးပြီ"],["full_playback","နောက်ဆုံး MP4 ကို အစမှအဆုံး ကြည့်ပြီးပြီ"]].map(([key,label]) => <label key={key} className="qc-check"><input type="checkbox" checked={Boolean(qcChecks[key])} disabled={qcBusy} onChange={event => {setQcChecks(current => ({...current,[key]:event.target.checked}));setQcApproved(false);}}/><span>{label}</span></label>)}</div>
+                 <div className="script-actions"><button className="secondary-button" disabled={qcBusy} onClick={saveProjectQC}>Save QC checklist</button><button className="primary-button small" disabled={qcBusy || !renderPath || !Object.values(qcChecks).every(Boolean)} onClick={approveProjectQC}>Approve final MP4</button></div>
+                 {qcMessage && <p className="story-analysis-message">{qcMessage}</p>}
+                 <p className="narration-note">Approval သည် လက်ရှိ MP4 အတွက်သာ ဖြစ်သည်။ ဤအဆင့်တွင် YouTube upload/publish မလုပ်ပါ။</p>
+               </div>
               <p className="script-disclaimer">ဒီဇာတ်ညွှန်းကို Gemini က ရင်းမြစ်စာသားများအပေါ် အခြေခံပြီး ရေးသားထားခြင်းဖြစ်သည်။ Score၊ ရလဒ်၊ quote၊ roster နှင့် player အချက်အလက်များကို မူရင်းရင်းမြစ်များနှင့် ထပ်မံစစ်ဆေးပြီးမှ အသုံးပြုပါ။</p>
             </div>
             <div className="project-workspace-grid"><div className="panel workspace-section"><div className="panel-heading"><div><h2>Project overview</h2><p>Workspace information</p></div></div><div className="detail-line"><span>Content type</span><b>{selectedProject.content_type}</b></div><div className="detail-line"><span>Project status</span><b>{selectedProject.status}</b></div><div className="detail-line"><span>Last updated</span><b>{new Date(selectedProject.updated_at.replace(" ", "T") + "Z").toLocaleString()}</b></div></div><div className="panel workspace-section"><div className="panel-heading"><div><h2>Production stages</h2><p>Project-specific workflow will appear here</p></div><span className="tag">NOT STARTED</span></div><PipelineStep number="01" title="Collect match sources" detail="News, match links, teams and players" /><PipelineStep number="02" title="Add footage & demo" detail="Owned or licensed media only" /><PipelineStep number="03" title="Build recap" detail="Verified facts, Myanmar script and voice" /><PipelineStep number="04" title="Review & render" detail="Approve before publishing" last /></div></div>
