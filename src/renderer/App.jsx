@@ -173,7 +173,8 @@ export default function App() {
             {storyAnalysisMessage && <p className="story-analysis-message">{storyAnalysisMessage}</p>}{storyResearchMessage && <p className="story-analysis-message">{storyResearchMessage}</p>}
             <div className="story-filters">{[["all","All"],["relevant","CS2 relevant"],["review","Needs review"],["irrelevant","Filtered out"]].map(([value,label]) => <button key={value} className={storyFilter === value ? "story-filter active" : "story-filter"} onClick={() => setStoryFilter(value)}>{label}</button>)}</div>
             {stories.length === 0 ? <div className="empty-state"><div className="empty-icon"><FileVideo2 size={24} /></div><h3>No collected stories yet</h3><p>Run RSS collection from Settings or collect a feed from the Sources page.</p></div> :
-              <div className="source-list">{stories.filter(story => storyFilter === "all" || (storyFilter === "review" ? story.relevance === "review" || story.relevance === "pending" : story.relevance === storyFilter)).map(story => <div className="source-row story-row" key={story.id}><div className="source-symbol"><FileVideo2 size={17} /></div><div className="source-info"><div className="source-title"><b>{story.title}</b><span className="source-state active">{story.source_count} source{Number(story.source_count) === 1 ? "" : "s"}</span><span className={"story-state " + (story.relevance || "pending")}>{story.relevance || "pending"}</span></div><small>{story.category || "Unclassified"} · {story.published_at || "Publication date unavailable"} · {story.source_names || "Unknown source"}</small>{story.description && <p>{story.description.slice(0, 420)}{story.description.length > 420 ? "…" : ""}</p>}{story.research_summary && <p className="research-summary">{story.research_summary}</p>}{story.claims_json && <div className="story-claims">{(() => { try { const claims = JSON.parse(story.claims_json); return claims.length ? claims.map((claim, index) => <span key={index}>Possible score: {claim.value} · {claim.source_count} article domain(s)</span>) : null; } catch { return null; } })()}</div>}<div className="story-meta"><span>Priority {story.importance || "—"}/5</span><span>Confidence: {story.confidence || "—"}</span><span>Evidence: {story.research_status || "not researched"}</span><span>Signals: {(() => { try { return JSON.parse(story.matched_terms || "[]").slice(0,5).join(", ") || "none"; } catch { return "unavailable"; } })()}</span></div><small>{story.canonical_url}</small></div><div className="source-actions"><button className="icon-button" title="Open story" onClick={() => window.studio.openExternal(story.canonical_url)}><ExternalLink size={15} /></button></div></div>)}</div>}
+              <div className="source-list">{stories.filter(story => storyFilter === "all" || (storyFilter === "review" ? story.relevance === "review" || story.relevance === "pending" : story.relevance === storyFilter)).map(story => <div className="source-row story-row" key={story.id}><div className="source-symbol"><FileVideo2 size={17} /></div><div className="source-info"><div className="source-title"><b>{story.title}</b><span className="source-state active">{story.source_count} source{Number(story.source_count) === 1 ? "" : "s"}</span><span className={"story-state " + (story.relevance || "pending")}>{story.relevance || "pending"}</span></div><small>{story.category || "Unclassified"} · {story.published_at || "Publication date unavailable"} · {story.source_names || "Unknown source"}</small>{story.description && <p>{story.description.slice(0, 420)}{story.description.length > 420 ? "…" : ""}</p>}{story.research_summary && <p className="research-summary">{story.research_summary}</p>}
+                  <StoryEvidence evidenceJson={story.evidence_json} />{story.claims_json && <div className="story-claims">{(() => { try { const claims = JSON.parse(story.claims_json); return claims.length ? claims.map((claim, index) => <span key={index}>Possible score: {claim.value} · {claim.source_count} article domain(s)</span>) : null; } catch { return null; } })()}</div>}<div className="story-meta"><span>Priority {story.importance || "—"}/5</span><span>Confidence: {story.confidence || "—"}</span><span>Evidence: {story.research_status || "not researched"}</span><span>Signals: {(() => { try { return JSON.parse(story.matched_terms || "[]").slice(0,5).join(", ") || "none"; } catch { return "unavailable"; } })()}</span></div><small>{story.canonical_url}</small></div><div className="source-actions"><button className="icon-button" title="Open story" onClick={() => window.studio.openExternal(story.canonical_url)}><ExternalLink size={15} /></button></div></div>)}</div>}
           </div>}
           {page === "Sources" && <div className="panel full-panel source-panel">
             <div className="panel-heading"><div><h2>Source library</h2><p>Keep track of the references used for CS2 recaps. Saved locally on this PC.</p></div><button className="primary-button small" onClick={() => openSource()}><Plus size={15} /> Add source</button></div>
@@ -211,6 +212,32 @@ export default function App() {
       </form></div>}
     </div>
   );
+}
+
+
+function StoryEvidence({ evidenceJson }) {
+  let evidence = [];
+  try { evidence = JSON.parse(evidenceJson || "[]"); } catch { evidence = []; }
+  if (!Array.isArray(evidence) || !evidence.length) return null;
+  return <details className="story-evidence">
+    <summary>Source evidence · {evidence.length}</summary>
+    <div className="story-evidence-list">{evidence.map((item, index) => (
+      <div className="story-evidence-item" key={index}>
+        <div className="story-evidence-heading">
+          <b>{item.source_name || "Unknown source"}</b>
+          <span className={item.fetched ? "evidence-status fetched" : item.fetch_error ? "evidence-status failed" : "evidence-status snippet"}>
+            {item.fetched ? "FULL ARTICLE" : item.fetch_error ? "FETCH FAILED" : "RSS SNIPPET"}
+          </span>
+          {item.url && <button className="text-button" onClick={() => window.studio.openExternal(item.url)}>Open source ↗</button>}
+        </div>
+        {item.article_title && <div className="story-evidence-title">{item.article_title}</div>}
+        {item.published_at && <small>{item.published_at}</small>}
+        {item.fetch_error && <p className="story-evidence-error">{item.fetch_error}</p>}
+        {item.excerpt && <p className="story-evidence-excerpt">{item.excerpt}{item.excerpt.length >= 700 ? "…" : ""}</p>}
+      </div>
+    ))}</div>
+    <p className="story-evidence-note">Collected source text is supporting material only; it is not independently fact-checked.</p>
+  </details>;
 }
 
 function SourceFeed({ source }) {
