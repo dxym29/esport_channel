@@ -1862,7 +1862,7 @@ app.whenReady().then(() => {
       const args = ["-hide_banner", "-y"];
       let fixedDuration = visuals.reduce((sum, visual) => sum + Math.max(0, Number(visual.duration_seconds || 0)), 0);
       const autoCount = visuals.filter(visual => !(Number(visual.duration_seconds || 0) > 0)).length;
-      if (fixedDuration > duration + 0.05 && payload?.autoSave === true) {
+      if ((fixedDuration > duration + 0.05 || (autoCount > 0 && fixedDuration >= duration - 0.05)) && payload?.autoSave === true) {
         const momentClips=visuals.filter(visual=>(visual.media_type||"image")==="video"&&String(visual.original_name||"").startsWith("MOMENT-")&&Number(visual.duration_seconds||0)>0);
         const momentDuration=momentClips.reduce((sum,visual)=>sum+Number(visual.duration_seconds||0),0);
         const otherFixed=fixedDuration-momentDuration;
