@@ -162,3 +162,19 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .automation-actions{display:flex;gap:9px;flex-wrap:wrap}
 .automation-message{font-size:10px;color:#a8c9b7;margin:14px 0 0}
 .automation-footnote{display:flex;align-items:center;gap:9px;margin-top:22px;padding:12px;border:1px solid #293b36;background:#17231f;border-radius:6px;color:#92b5a6;font-size:9px;line-height:1.5}
+
+
+/* Story triage */
+.story-toolbar{display:flex;align-items:center;gap:7px}
+.story-filters{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.story-filter{border:1px solid #39424f;background:#202731;color:#aeb9c7;border-radius:5px;padding:7px 10px;font-size:9px}
+.story-filter.active{border-color:#8b6738;background:#302619;color:#f0bd73}
+.story-analysis-message{font-size:9px;color:#a8c9b7;margin:8px 0}
+.story-row{align-items:flex-start}
+.story-row .source-info{padding:1px 0}
+.story-state{font-size:7px;letter-spacing:.6px;text-transform:uppercase;border-radius:4px;padding:4px 6px;border:1px solid #3b4653;background:#222b36;color:#aeb9c7}
+.story-state.relevant{border-color:#2c5743;background:#172b22;color:#8fd0a8}
+.story-state.review,.story-state.pending{border-color:#66502e;background:#302619;color:#e6b66e}
+.story-state.irrelevant{border-color:#553b3b;background:#2a1d20;color:#d99a9a}
+.story-meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:7px;color:#8b98a8;font-size:8px}
+.story-meta span{border:1px solid #2b3440;border-radius:4px;padding:4px 6px;background:#111821}
