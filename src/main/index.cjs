@@ -1646,9 +1646,10 @@ app.whenReady().then(() => {
         existingMomentCount++;addedToProject++;
       }
       item.story_id=candidate.id;
+      item.project_selected=Boolean(findProjectItem.get(id,candidate.id));
     }
     let clipsDownloaded=0,clipsReused=0,clipDownloadFailed=0,unlicensedCandidates=unique.filter(item=>item.analysis&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length&&!item.rights_verified).length;
-    const clipCandidates=unique.filter(item=>item.story_id&&item.analysis&&item.rights_verified&&Array.isArray(item.analysis.moments));
+    const clipCandidates=unique.filter(item=>item.project_selected&&item.story_id&&item.analysis&&item.rights_verified&&Array.isArray(item.analysis.moments));
     const clipJobs=[];
     for(const item of clipCandidates){
       const eligible=(item.analysis.moments||[]).filter(moment=>{
