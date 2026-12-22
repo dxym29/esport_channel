@@ -321,7 +321,7 @@ app.whenReady().then(() => {
         fetched:Boolean(row.article_text),published_at:row.published_at || "",fetch_error:row.article_fetch_error || "" });
       const sourceNames = [...new Set(evidence.map(row => row.source_name).filter(Boolean))];
       const usable = evidence.find(row => row.article_text) || evidence.find(row => row.description);
-      const context = String(story.description || usable?.description || "").trim().slice(0,900);
+      const context = String(usable?.article_text || story.description || usable?.description || "").trim().slice(0,900);
       const note = story.research_status === "score_agreement_unverified"
         ? "ရင်းမြစ်အများအပြားတွင် တူညီသော score ပုံစံကို တွေ့ထားသော်လည်း ရလဒ်အဖြစ် အတည်မပြုရသေးပါ။"
         : story.research_status === "multiple_score_candidates_review"
