@@ -116,3 +116,21 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .source-modal input:focus,.source-modal select:focus,.source-modal textarea:focus{border-color:#d99a4a}
 .form-error{margin-top:12px;color:#ff9292;font-size:10px}
 @media(max-width:1200px){.source-row{align-items:flex-start}.source-actions{flex-shrink:0}}
+
+/* Project open action and workspace */
+.project-row{gap:12px}
+.open-project-button{border:1px solid #57452e;background:#2a241c;color:#e9b46d;border-radius:5px;padding:7px 10px;font-size:9px;font-weight:600;white-space:nowrap}
+.open-project-button:hover{background:#3a2d1e;border-color:#936a38}
+.open-project-button span{margin-left:5px}
+.project-workspace{display:grid;gap:13px}
+.back-button{justify-self:start;padding:4px 0;font-size:10px}
+.project-hero{display:flex;align-items:center;gap:15px;min-height:115px}
+.project-hero-icon{width:48px;height:48px;border-radius:11px;background:#2a2b2b;color:#e5a44e;display:grid;place-items:center}
+.project-hero-copy{flex:1;min-width:0}
+.project-hero-copy h2{font:600 20px 'Space Grotesk';margin:0 0 5px;color:#edf1f6}
+.project-hero-copy p{font-size:10px;color:#7f8b9a;margin:0}
+.project-workspace-grid{display:grid;grid-template-columns:.85fr 1.15fr;gap:13px}
+.workspace-section{min-height:280px}
+.detail-line{display:flex;justify-content:space-between;gap:15px;padding:13px 0;border-top:1px solid #252d38;font-size:10px}
+.detail-line span{color:#7f8a99}.detail-line b{color:#dce3eb;font-weight:600;text-align:right}
+@media(max-width:1200px){.project-workspace-grid{grid-template-columns:1fr}.project-row{flex-wrap:wrap}.open-project-button{margin-left:auto}}
