@@ -638,7 +638,7 @@ function emitYouTubeProgress(projectId, progress) {
 function emitMomentProgress(projectId, progress) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("moments:discovery:progress", { projectId, ...progress });
 }
-async function resolveYtDlp() {
+async function resolveYtDlp(projectId) {
   const directCandidates=[];
   const configured=String(process.env.YTDLP_PATH||"").trim().replace(/^"|"$/g,"");
   if(configured)directCandidates.push({executable:configured,args:[],kind:"executable"});
@@ -662,7 +662,7 @@ async function resolveYtDlp() {
   let installed=false,lastError="";
   for(const candidate of unique){
     try{
-      emitMomentProgress(0,{status:"installing_downloader",message:"Video clip downloader ကို Python ထဲ အလိုအလျောက်ပြင်ဆင်နေသည်…"});
+      emitMomentProgress(projectId,{status:"installing_downloader",message:"Video clip downloader ကို Python ထဲ အလိုအလျောက်ပြင်ဆင်နေသည်…"});
       await runChildProcess(candidate.executable,[...candidate.prefix,"-m","pip","install","--user","--upgrade","yt-dlp[default]"],{timeoutMs:240000});
       await runChildProcess(candidate.executable,[...candidate.prefix,"-m","yt_dlp","--version"],{timeoutMs:20000});
       installed=true;
@@ -700,7 +700,7 @@ async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId
     timeoutMs:25*60*1000,
     onOutput:(chunk)=>{
       const lines=String(chunk).split(/\r?\n/);
-      for(const line of lines){if(/\\[download\\]\\s+\\d+(?:\\.\\d+)?%/.test(line))onProgress?.({status:"downloading",title:item.title,message:line.trim().slice(-160)});}
+      for(const line of lines){if(/\[download\]\s+\d+(?:\.\d+)?%/.test(line))onProgress?.({status:"downloading",title:item.title,message:line.trim().slice(-160)});}
     }
   });
   const matches=fs.readdirSync(videoDir).filter(name=>name.startsWith(base+".")&&!name.endsWith(".part")&&/\.(mp4|mkv|webm|mov|m4v)$/i.test(name));
@@ -1522,13 +1522,19 @@ app.whenReady().then(() => {
       endpoint.searchParams.set("order","date");endpoint.searchParams.set("publishedAfter",new Date(Date.now()-90*24*60*60*1000).toISOString());
       endpoint.searchParams.set("relevanceLanguage","en");endpoint.searchParams.set("q",category.query);endpoint.searchParams.set("key",apiKey);
       try{
-        const response=await youtubeRequest(endpoint.toString());let data={};try{data=JSON.parse(response.body);}catch{}
-        if(response.status<200||response.status>=300)throw new Error(data?.error?.message||("HTTP "+response.status));
-        const items=(data.items||[]).map(item=>{
-          const videoId=String(item?.id?.videoId||"");if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))return null;
-          const sn=item.snippet||{};
-          return {video_id:videoId,story_id:null,story_title:category.label,content_type:category.label,moment_kind:category.kind,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,1200),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:"Video discovery metadata — editorial review required",rights_verified:false,url:"https://www.youtube.com/watch?v="+videoId,query:category.query};
-        }).filter(Boolean);
+        const fetchSearch=async creativeCommonOnly=>{
+          const searchUrl=new URL(endpoint.toString());
+          if(creativeCommonOnly)searchUrl.searchParams.set("videoLicense","creativeCommon");
+          const response=await youtubeRequest(searchUrl.toString());let data={};try{data=JSON.parse(response.body);}catch{}
+          if(response.status<200||response.status>=300)throw new Error(data?.error?.message||("HTTP "+response.status));
+          return (data.items||[]).map(item=>{
+            const videoId=String(item?.id?.videoId||"");if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))return null;
+            const sn=item.snippet||{};
+            return {video_id:videoId,story_id:null,story_title:category.label,content_type:category.label,moment_kind:category.kind,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,1200),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:creativeCommonOnly?"YouTube Creative Commons search result — verify video status":"Standard YouTube search result — not cleared for download",search_license_filter:creativeCommonOnly?"creativeCommon":"any",rights_verified:false,url:"https://www.youtube.com/watch?v="+videoId,query:category.query};
+          }).filter(Boolean);
+        };
+        let items=await fetchSearch(true);
+        if(!items.length)items=await fetchSearch(false);
         saveCache.run(id,category.key,category.query,JSON.stringify(items));results.push(...items);
       }catch(error){
         failed++;console.warn("YouTube "+category.label+" discovery failed:",error.message);
@@ -1540,7 +1546,7 @@ app.whenReady().then(() => {
     if(unique.length){
       try{
         const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
-        detailUrl.searchParams.set("part","snippet,contentDetails,statistics");
+        detailUrl.searchParams.set("part","snippet,contentDetails,statistics,status");
         detailUrl.searchParams.set("id",unique.map(item=>item.video_id).slice(0,50).join(","));
         detailUrl.searchParams.set("key",apiKey);
         const detailResponse=await youtubeRequest(detailUrl.toString());
@@ -1555,6 +1561,9 @@ app.whenReady().then(() => {
             item.view_count=Number(detail.statistics?.viewCount||0);
             item.like_count=Number(detail.statistics?.likeCount||0);
             item.tags=Array.isArray(detail.snippet?.tags)?detail.snippet.tags.slice(0,20):[];
+            item.youtube_license=String(detail.status?.license||"youtube");
+            item.rights_verified=item.youtube_license==="creativeCommon";
+            item.license=item.rights_verified?"YouTube Creative Commons (CC BY) — attribution required":"Standard YouTube license — not downloaded automatically";
             const titleText=(item.title+" "+item.description+" "+item.tags.join(" ")).toLowerCase();
             const keywordScore=(/1v[345]|clutch|ace|quad kill|multi.kill|comeback|overtime|insane|crazy|funny|wtf|fail|whiff|reaction|best play/.test(titleText)?35:0);
             const viewScore=Math.min(30,Math.log10(Math.max(1,item.view_count))*5);
@@ -1563,7 +1572,7 @@ app.whenReady().then(() => {
             const durationScore=item.duration_seconds>=20&&item.duration_seconds<=900?15:0;
             item.moment_score=Math.round(keywordScore+viewScore+freshnessScore+durationScore);
           }
-          unique.sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
+          unique.sort((a,b)=>Number(Boolean(b.rights_verified))-Number(Boolean(a.rights_verified))||Number(b.moment_score||0)-Number(a.moment_score||0));
         }
       }catch(error){console.warn("Could not enrich YouTube moment candidates:",error.message);}
     }
@@ -1621,7 +1630,7 @@ app.whenReady().then(() => {
     let existingMomentCount=Number(db.prepare("SELECT COUNT(*) AS n FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? AND c.category LIKE '%Moment%'").get(id).n);
     for(const item of unique){
       const category=categories.find(c=>c.label===item.content_type);
-      const metadataDescription=["YouTube moment-discovery metadata.", "Category: "+(item.content_type||"CS2 Moment"), "Channel: "+item.channel_title, "Video title: "+item.title, "Published: "+item.published_at, "Duration seconds: "+Number(item.duration_seconds||0), "Views at discovery: "+Number(item.view_count||0), "Moment discovery score (heuristic): "+Number(item.moment_score||0), "Video tags: "+(item.tags||[]).join(", "), "Uploader description: "+item.description, "Video URL: "+item.url].join("\n");
+      const metadataDescription=["YouTube moment-discovery metadata.", "Category: "+(item.content_type||"CS2 Moment"), "Channel: "+item.channel_title, "Video title: "+item.title, "Published: "+item.published_at, "Duration seconds: "+Number(item.duration_seconds||0), "Views at discovery: "+Number(item.view_count||0), "Moment discovery score (heuristic): "+Number(item.moment_score||0), "YouTube license: "+String(item.youtube_license||"unknown"), "Video tags: "+(item.tags||[]).join(", "), "Uploader description: "+item.description, "Video URL: "+item.url].join("\n");
       const analysisDescription=item.analysis?["Gemini video-content analysis (AI-generated; review the original video before publishing):","Video summary: "+String(item.analysis.video_summary||""),...(item.analysis.moments||[]).map((moment,index)=>"Moment "+(index+1)+" | "+moment.category+" | "+moment.start_seconds+"-"+moment.end_seconds+" seconds | "+moment.headline_en+" | "+moment.description_en+" | players: "+(moment.players||[]).join(", ")+" | confidence: "+moment.confidence+" | observed evidence: "+moment.evidence)].join("\n"):"";
       const description=[metadataDescription,analysisDescription].filter(Boolean).join("\n\n");
       let candidate=findCandidate.get(item.url);
@@ -1638,8 +1647,41 @@ app.whenReady().then(() => {
       }
       item.story_id=candidate.id;
     }
+    let clipsDownloaded=0,clipsReused=0,clipDownloadFailed=0,unlicensedCandidates=unique.filter(item=>item.analysis&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length&&!item.rights_verified).length;
+    const clipCandidates=unique.filter(item=>item.story_id&&item.analysis&&item.rights_verified&&Array.isArray(item.analysis.moments));
+    const clipJobs=[];
+    for(const item of clipCandidates){
+      const eligible=(item.analysis.moments||[]).filter(moment=>{
+        const seconds=Number(moment.end_seconds)-Number(moment.start_seconds);
+        return ["high","medium"].includes(String(moment.confidence||"").toLowerCase())&&Number.isFinite(seconds)&&seconds>=6&&seconds<=45;
+      }).sort((a,b)=>({high:2,medium:1}[String(b.confidence||"").toLowerCase()]||0)-({high:2,medium:1}[String(a.confidence||"").toLowerCase()]||0)||((Number(b.end_seconds)-Number(b.start_seconds))-(Number(a.end_seconds)-Number(a.start_seconds))));
+      for(const moment of eligible.slice(0,2))if(clipJobs.length<8)clipJobs.push({item,moment});
+      if(clipJobs.length>=8)break;
+    }
+    if(clipJobs.length){
+      try{
+        const downloader=await resolveYtDlp(id);
+        for(let index=0;index<clipJobs.length;index++){
+          const job=clipJobs[index];
+          emitMomentProgress(id,{index:index+1,total:clipJobs.length,status:"downloading",title:job.item.title,message:"Creative Commons Gameplay Clip ကို ဖြတ်ယူနေသည်…"});
+          try{
+            const result=await downloadLicensedMomentClip(id,job.item,job.moment,job.item.story_id,downloader,progress=>emitMomentProgress(id,{index:index+1,total:clipJobs.length,...progress}));
+            if(result.reused)clipsReused++;else clipsDownloaded++;
+          }catch(error){
+            clipDownloadFailed++;
+            job.item.clip_download_error=String(error.message||error).slice(0,700);
+            console.warn("Could not download CS2 moment clip",job.item.video_id,error.message);
+          }
+        }
+      }catch(error){
+        clipDownloadFailed+=clipJobs.length;
+        for(const job of clipJobs)job.item.clip_download_error=String(error.message||error).slice(0,700);
+        emitMomentProgress(id,{status:"download_unavailable",message:String(error.message||error).slice(0,500)});
+      }
+    }
     const projectStories=db.prepare("SELECT c.*,ps.selection_rank FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id").all(id);
-    return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,project_stories:projectStories};
+    const projectVisuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
+    return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,unlicensed_candidates:unlicensedCandidates,project_stories:projectStories,project_visuals:projectVisuals};
   });
 
   ipcMain.handle("projects:visuals:generate-cards", async (_event, projectId) => generateEditorialVisualCards(projectId));
