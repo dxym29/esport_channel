@@ -1116,12 +1116,14 @@ app.whenReady().then(() => {
         if (seenDomains.has(domain)) continue;
         seenDomains.add(domain);
         const metadataOnly=/YouTube video metadata only/i.test(String(row.article_fetch_error||""));
+        const videoAnalyzed=/YouTube video analyzed by Gemini/i.test(String(row.article_fetch_error||""));
         sourceMaterial.push({
           source_name:row.source_name || domain,
           article_title:row.article_title || row.title || story.title,
           published_at:row.published_at || "",
-          full_article:Boolean(row.article_text)&&!metadataOnly,
+          full_article:Boolean(row.article_text)&&!metadataOnly&&!videoAnalyzed,
           metadata_only:metadataOnly,
+          video_analyzed:videoAnalyzed,
           text:cleaned.slice(0,4200)
         });
         if (sourceMaterial.length >= 3) break;
@@ -1156,8 +1158,9 @@ app.whenReady().then(() => {
       "The story_id must exactly match an input story. Return only stories with enough evidence to narrate responsibly.",
       "editorial_note is a short Burmese-only QC note and must not be read aloud. Mention uncertainty or missing corroboration where relevant.",
       "If an article says 'according to a report', keep that attribution; do not turn it into an official confirmation.",
-      "Some inputs may be gameplay, funny, clutch, ace, or player moments discovered from YouTube video metadata. When evidence.metadata_only is true, you have NOT watched the video: do not invent the exact play sequence, score, round, map, player action, reaction, or outcome. You may describe only what the title/uploader description says, clearly attribute it to the channel/video, and frame it as a discovered clip worth checking rather than verified match reporting. Never describe metadata-only evidence as a full article or eyewitness analysis.",
-      "For categories containing the word Moment, write an engaging Burmese segment explaining why the posted moment may interest CS2 viewers, but keep every factual detail within the supplied title/description. If the metadata is too vague, keep it brief instead of guessing.",
+      "Some inputs may be gameplay, funny, clutch, ace, or player moments discovered from YouTube. If evidence.video_analyzed is true, use the Gemini video-content analysis and its timestamps to explain the actual visible/audible moment. Keep the details within the analysis, preserve the supplied timestamp ranges, and mention uncertainty when confidence is not high.",
+      "When evidence.metadata_only is true, the video has NOT been analyzed: do not invent the exact play sequence, score, round, map, player action, reaction, or outcome. Describe only what the title/uploader description says and keep it brief.",
+      "Video-analysis timestamps are AI estimates, not frame-accurate guarantees; never claim more precision than the supplied seconds. For categories containing the word Moment, make the Burmese narration engaging while clearly separating observed video details from uploader claims.",
       "Avoid betting odds, bookmaker widgets, unrelated fixtures, menus, advertisements, author profile text and recommendations.",
       "Use a varied but coherent intro/outro. Do not repeat generic disclaimers after every story.",
       "SOURCE MATERIAL JSON:",
