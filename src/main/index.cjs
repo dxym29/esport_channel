@@ -881,7 +881,17 @@ async function generateEditorialVisualCards(projectId) {
     for(let offset=0;offset<sentences.length;offset+=target) groups.push(sentences.slice(offset,offset+target).join(" ").trim());
     const usable = groups.filter(Boolean).slice(0,3);
     cards.push({storyId:story.id,kicker:(/Moment/i.test(String(story.category||""))?"MOMENT ":"STORY ")+String(index+1).padStart(2,"0")+" · "+String(story.category||"CS2").toUpperCase(),title:headline,body:"ဒီအကြောင်းအရာမှာ ဘာဖြစ်ခဲ့သလဲ၊ ဘာကြောင့် အရေးကြီးသလဲဆိုတာကို ကြည့်ကြရအောင်။",kind:"headline"});
-    (usable.length?usable:["အကြောင်းအရာအသေးစိတ်ကို ရင်းမြစ်အထောက်အထားအပေါ် အခြေခံပြီး ရှင်းပြထားပါတယ်။"]).forEach((body,part)=>cards.push({storyId:story.id,kicker:"KEY DETAILS · "+String(index+1).padStart(2,"0")+" / "+String(part+1).padStart(2,"0"),title:headline,body:body.slice(0,520),kind:"detail"}));
+    const detailGroups=usable.length?usable:["အကြောင်းအရာအသေးစိတ်ကို ရင်းမြစ်အထောက်အထားအပေါ် အခြေခံပြီး ရှင်းပြထားပါတယ်။"];
+    const detectedMoments=[...String(story.description||"").matchAll(/Moment \d+ \| ([^|]+) \| ([\d.]+)-([\d.]+) seconds \| ([^|]+) \| ([^|]*) \| players: ([^|]*) \| confidence: ([^|]*) \| observed evidence: ([^\n]*)/g)];
+    const clock=seconds=>{const value=Math.max(0,Math.floor(Number(seconds)||0));return String(Math.floor(value/60)).padStart(2,"0")+":"+String(value%60).padStart(2,"0");};
+    if(detectedMoments.length){
+      detectedMoments.forEach((moment,part)=>{
+        const body=detailGroups[Math.min(part,detailGroups.length-1)]||detailGroups[0];
+        cards.push({storyId:story.id,kicker:"MOMENT "+String(part+1).padStart(2,"0")+" · "+String(moment[1]).toUpperCase()+" · "+clock(moment[2])+"–"+clock(moment[3]),title:headline,body:body.slice(0,520),kind:"moment"});
+      });
+    }else{
+      detailGroups.forEach((body,part)=>cards.push({storyId:story.id,kicker:"KEY DETAILS · "+String(index+1).padStart(2,"0")+" / "+String(part+1).padStart(2,"0"),title:headline,body:body.slice(0,520),kind:"detail"}));
+    }
   });
   cards.push({storyId:storyRows[storyRows.length-1].id,kicker:"CS2 DAILY RECAP",title:"ဒီနေ့အတွက် ဒီလောက်ပါပဲ",body:"နောက်ထပ် Counter-Strike 2 သတင်းနဲ့ အမှတ်တရအခိုက်အတန့်တွေကို ဆက်လက်တင်ဆက်ပေးသွားပါမယ်။",kind:"closing"});
 
