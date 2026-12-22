@@ -85,7 +85,7 @@ export default function App() {
     refresh();
     window.studio.getAutomationSettings().then(setAutomationSettings).catch(err => setAutomationMessage(err.message || "Could not load automation settings."));
     window.studio.getYouTubeAuthStatus().then(setYoutubeAuth).catch(() => {});
-    const stopUploadProgress = window.studio.onYouTubeUploadProgress(data => { if (data.projectId === selectedProject?.id) setYoutubeUploadProgress(data); });
+    const stopUploadProgress = window.studio.onYouTubeUploadProgress(data => { setYoutubeUploadProgress(data); });
     return stopUploadProgress;
   }, []);
 
