@@ -228,3 +228,12 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .script-source-list>div{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:9px;color:#9eabba}
 .script-source-list small{font-size:9px;color:#7f8a99}
 .script-disclaimer{margin:10px 0 0;color:#d6b782;font-size:9px;line-height:1.6}
+
+/* Estimated Myanmar SRT stage */
+.subtitle-workspace{margin-top:15px;padding:13px;border:1px solid #303946;border-radius:7px;background:#111821}
+.subtitle-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.subtitle-heading b,.subtitle-heading small{display:block}
+.subtitle-heading b{font-size:10px;color:#e3e9f1}
+.subtitle-heading small{font-size:8px;color:#8793a2;margin-top:4px}
+.subtitle-editor{width:100%;min-height:230px;margin-top:12px;resize:vertical;background:#0d131b;border:1px solid #35404d;border-radius:7px;padding:12px;color:#dce4ed;font:11px/1.65 "Noto Sans Myanmar","Myanmar Text",monospace;white-space:pre-wrap}
+.subtitle-editor:focus{outline:1px solid #a8793f;border-color:#a8793f}
