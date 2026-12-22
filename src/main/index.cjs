@@ -22,7 +22,7 @@ function tagValue(block, names) {
   return "";
 }
 function parseFeed(xml) {
-  const blocks = [...xml.matchAll(/<(item|entry)(?:\s[^>]*)?>[\s\S]*?<\/\\1\s*>/gi)].map(m => m[0]);
+  const blocks = [...xml.matchAll(/<(item|entry)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi)].map(m => m[0]);
   return blocks.slice(0, 100).map(block => {
     const atomLink = block.match(/<(?:[\w.-]+:)?link\b[^>]*href=["']([^"']+)["'][^>]*>/i);
     const link = tagValue(block, ["link", "guid"]) || (atomLink ? decodeXml(atomLink[1]) : "");
