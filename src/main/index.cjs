@@ -785,7 +785,7 @@ async function generateEditorialVisualCards(projectId) {
     WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id
   `).all(id);
   if (!storyRows.length) throw new Error("No selected stories are available for visual-card generation.");
-  const sections = [...scriptText.matchAll(/သတင်း\s+\d+\s+—\s*([^\n]+)\n([\s\S]*?)(?=\nသတင်း\s+\d+\s+—|\nအပိတ်|$)/g)];
+  const sections = [...scriptText.matchAll(/(?:သတင်း|Moment)\s+\d+\s+—\s*([^\n]+)\n([\s\S]*?)(?=\n(?:သတင်း|Moment)\s+\d+\s+—|\nအပိတ်|$)/g)];
   const escapeHtml = value => String(value || "").replace(/[&<>"']/g, char => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[char]));
   const cards = [];
   cards.push({ storyId: storyRows[0].id, kicker:"CS2 DAILY RECAP", title:project.title, body:"ယနေ့ Counter-Strike 2 ပြိုင်ပွဲလောကမှ အရေးကြီးဆုံးအကြောင်းအရာများကို စုစည်းတင်ဆက်ထားပါတယ်။", kind:"opening" });
@@ -798,7 +798,7 @@ async function generateEditorialVisualCards(projectId) {
     const target = Math.max(1,Math.ceil(sentences.length/3));
     for(let offset=0;offset<sentences.length;offset+=target) groups.push(sentences.slice(offset,offset+target).join(" ").trim());
     const usable = groups.filter(Boolean).slice(0,3);
-    cards.push({storyId:story.id,kicker:"STORY "+String(index+1).padStart(2,"0")+" · "+String(story.category||"CS2").toUpperCase(),title:headline,body:"ဒီအကြောင်းအရာမှာ ဘာဖြစ်ခဲ့သလဲ၊ ဘာကြောင့် အရေးကြီးသလဲဆိုတာကို ကြည့်ကြရအောင်။",kind:"headline"});
+    cards.push({storyId:story.id,kicker:(/Moment/i.test(String(story.category||""))?"MOMENT ":"STORY ")+String(index+1).padStart(2,"0")+" · "+String(story.category||"CS2").toUpperCase(),title:headline,body:"ဒီအကြောင်းအရာမှာ ဘာဖြစ်ခဲ့သလဲ၊ ဘာကြောင့် အရေးကြီးသလဲဆိုတာကို ကြည့်ကြရအောင်။",kind:"headline"});
     (usable.length?usable:["အကြောင်းအရာအသေးစိတ်ကို ရင်းမြစ်အထောက်အထားအပေါ် အခြေခံပြီး ရှင်းပြထားပါတယ်။"]).forEach((body,part)=>cards.push({storyId:story.id,kicker:"KEY DETAILS · "+String(index+1).padStart(2,"0")+" / "+String(part+1).padStart(2,"0"),title:headline,body:body.slice(0,520),kind:"detail"}));
   });
   cards.push({storyId:storyRows[storyRows.length-1].id,kicker:"CS2 DAILY RECAP",title:"ဒီနေ့အတွက် ဒီလောက်ပါပဲ",body:"နောက်ထပ် Counter-Strike 2 သတင်းနဲ့ အမှတ်တရအခိုက်အတန့်တွေကို ဆက်လက်တင်ဆက်ပေးသွားပါမယ်။",kind:"closing"});
