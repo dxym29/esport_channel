@@ -38,6 +38,11 @@ export default function App() {
   const [renderBusy, setRenderBusy] = useState(false);
   const [renderMessage, setRenderMessage] = useState("");
   const [renderPath, setRenderPath] = useState("");
+  const [shortStart,setShortStart] = useState("0");
+  const [shortDuration,setShortDuration] = useState("60");
+  const [shortBusy,setShortBusy] = useState(false);
+  const [shortPath,setShortPath] = useState("");
+  const [shortMessage,setShortMessage] = useState("");
   const [qcChecks, setQcChecks] = useState({facts:false,narration:false,subtitles:false,visuals:false,rights:false,full_playback:false});
   const [qcApproved, setQcApproved] = useState(false);
   const [qcMessage, setQcMessage] = useState("");
@@ -311,6 +316,21 @@ export default function App() {
     } catch (err) { setRenderMessage(err.message || "Video render failed."); }
     finally { setRenderBusy(false); }
   }
+  async function renderProjectShort() {
+    if (!selectedProject) return;
+    setShortBusy(true); setShortMessage(""); setShortPath("");
+    try {
+      const result=await window.studio.renderProjectShort({projectId:selectedProject.id,startSeconds:Number(shortStart),durationSeconds:Number(shortDuration),subtitleSrt});
+      if(result.canceled) setShortMessage("Short render ကို ပယ်ဖျက်လိုက်ပါတယ်။");
+      else {setShortPath(result.output_path || "");setShortMessage("Vertical Short render ပြီးပါပြီ · 1080 × 1920 · "+Math.round(Number(result.duration_seconds||0))+" seconds.");}
+    } catch(err) {setShortMessage(err.message || "Short render failed.");}
+    finally {setShortBusy(false);}
+  }
+  async function openRenderedShort() {
+    if(!shortPath)return;
+    try {await window.studio.openProjectVideo({filePath:shortPath});}
+    catch(err){setShortMessage(err.message || "Could not open Short video.");}
+  }
   async function savePublishMetadata() {
     if (!selectedProject) return;
     setPublishBusy(true); setPublishMessage("");
@@ -458,7 +478,18 @@ export default function App() {
                 {renderPath && <div className="render-output"><small className="narration-path">Rendered MP4: {renderPath}</small><button className="secondary-button" onClick={openRenderedVideo}>Open rendered video</button></div>}
                 <p className="narration-note">MP4 output: 1080p · 30 fps · H.264/AAC · Myanmar SRT burned in. Timeline items play in order. Set video Start (s) to choose the source in-point; set Duration (s) to choose each scene length. Duration 0 means Auto, sharing the remaining narration time equally. Custom durations must fit the narration length. Short clips loop to fill their slot. Reorder with ↑ / ↓. CPU rendering may take time.</p>
               </div>
-              <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
+              <div className="shorts-panel">
+                 <div className="subtitle-heading"><div><b>YouTube Shorts · Vertical export</b><small>လက်ရှိ narration နဲ့ timeline ထဲက အပိုင်းတစ်ခုကို သီးခြား 9:16 MP4 အဖြစ် ထုတ်မယ်။ Long Recap ဖိုင်ကို မပြောင်းပါ။</small></div><span className="qc-state">9:16</span></div>
+                 <div className="shorts-controls">
+                   <label className="publish-field">Start time (seconds)<input type="number" min="0" step="1" value={shortStart} onChange={event=>setShortStart(event.target.value)} disabled={shortBusy}/></label>
+                   <label className="publish-field">Duration (5–180 seconds)<input type="number" min="5" max="180" step="1" value={shortDuration} onChange={event=>setShortDuration(event.target.value)} disabled={shortBusy}/></label>
+                 </div>
+                 <div className="script-actions"><button className="primary-button small" disabled={shortBusy || renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length || !Number.isFinite(Number(shortStart)) || !Number.isFinite(Number(shortDuration)) || Number(shortStart)<0 || Number(shortDuration)<5 || Number(shortDuration)>180} onClick={renderProjectShort}>{shortBusy ? "Rendering Short…" : "Render vertical Short"}</button>{shortPath && <button className="secondary-button" onClick={openRenderedShort}>Open Short</button>}</div>
+                 {shortMessage && <p className="story-analysis-message">{shortMessage}</p>}
+                 {shortPath && <small className="narration-path">Short MP4: {shortPath}</small>}
+                 <p className="narration-note">Short duration သည် ၅–၁၈၀ စက္ကန့်ဖြစ်ရမည်။ Start time သည် narration/timeline အတွင်းရှိရမည်။ Myanmar subtitles ကို ရွေးထားသောအချိန်နှင့်ကိုက်ညီအောင် ပြန်ညှိပြီး burn-in လုပ်မည်။ Vertical crop သည် 9:16 ဖြစ်သည်။ ဒီ export က QC-approved Long MP4 ကို မထိခိုက်စေပါ။</p>
+               </div>
+               <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
                <div className="qc-panel">
                  <div className="subtitle-heading"><div><b>Final video QC · Approval gate</b><small>လက်ရှိ MP4 ကို စစ်ဆေးပြီးမှ Approve လုပ်ပါ။ ပြန် Render လုပ်လျှင် ယခင် approval မသက်ဆိုင်တော့ပါ။</small></div><span className={qcApproved ? "qc-state approved" : "qc-state"}>{qcApproved ? "APPROVED" : "NOT APPROVED"}</span></div>
                  <div className="qc-checklist">{[["facts","သတင်းအချက်အလက်နှင့် score များကို ရင်းမြစ်နှင့် တိုက်စစ်ပြီးပြီ"],["narration","Narration အသံကို နားထောင်စစ်ပြီးပြီ"],["subtitles","စာတန်းနှင့် timing ကို စစ်ပြီးပြီ"],["visuals","Visual နှင့် Story ချိတ်ဆက်မှုကို စစ်ပြီးပြီ"],["rights","Media အသုံးပြုခွင့်ရှိကြောင်း အတည်ပြုပြီးပြီ"],["full_playback","နောက်ဆုံး MP4 ကို အစမှအဆုံး ကြည့်ပြီးပြီ"]].map(([key,label]) => <label key={key} className="qc-check"><input type="checkbox" checked={Boolean(qcChecks[key])} disabled={qcBusy} onChange={event => {setQcChecks(current => ({...current,[key]:event.target.checked}));setQcApproved(false);}}/><span>{label}</span></label>)}</div>
