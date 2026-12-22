@@ -57,6 +57,7 @@ app.whenReady().then(() => {
   initializeDatabase();
   ipcMain.handle("app:get-status", () => ({ appName: "CS2 Recap Studio", database: "ready", mode: "development" }));
   ipcMain.handle("projects:list", () => db.prepare("SELECT * FROM projects ORDER BY updated_at DESC, id DESC").all());
+  ipcMain.handle("projects:get", (_event, id) => db.prepare("SELECT * FROM projects WHERE id=?").get(Number(id)) || null);
   ipcMain.handle("projects:create", (_event, title) => {
     const cleanTitle = String(title || "").trim();
     if (!cleanTitle) throw new Error("Project title is required.");
