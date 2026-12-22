@@ -991,7 +991,9 @@ app.whenReady().then(() => {
     if (!visuals.length) throw new Error("Import at least one owned or licensed still image before rendering.");
     for (const visual of visuals) if (!fs.existsSync(visual.file_path)) throw new Error("Missing visual file: " + visual.original_name + ". Remove and import it again.");
     const ffmpeg = String(process.env.FFMPEG_PATH || "ffmpeg").trim().replace(/^"|"$/g, "");
-    const probe = await runChildProcess(ffmpeg, ["-hide_banner", "-version"], { timeoutMs: 15000 });
+    let probe;
+    try { probe = await runChildProcess(ffmpeg, ["-hide_banner", "-version"], { timeoutMs: 15000 }); }
+    catch (error) { throw new Error("FFmpeg ကို မတွေ့ပါ။ FFmpeg Essentials ကို install လုပ်ပြီး PATH ထဲထည့်ပါ၊ သို့မဟုတ် .env ထဲတွင် FFMPEG_PATH ကို ffmpeg.exe လမ်းကြောင်းအပြည့်နဲ့ သတ်မှတ်ပါ။ Details: " + error.message); }
     const filters = await runChildProcess(ffmpeg, ["-hide_banner", "-filters"], { timeoutMs: 15000 });
     if (!/\bsubtitles\b/.test(filters.stdout + filters.stderr)) throw new Error("This FFmpeg build has no subtitles/libass filter. Install a full FFmpeg build with libass support.");
     const encoders = await runChildProcess(ffmpeg, ["-hide_banner", "-encoders"], { timeoutMs: 15000 });
