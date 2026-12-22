@@ -235,7 +235,7 @@ export default function App() {
       if (!result.canceled) {
         setProjectVisuals(result.visuals || []);
         if (Number(result.added || 0)) setRenderPath("");
-        setVisualMessage("Project ထဲကို visual image " + Number(result.added || 0) + " ပုံ ထည့်ပြီးပါပြီ။");
+        setVisualMessage("Timeline ထဲကို media " + Number(result.added || 0) + " ခု ထည့်ပြီးပါပြီ။" + (Number(result.skipped || 0) ? " · " + Number(result.skipped) + " ခုကို format/size မကိုက်ညီလို့ ကျော်ခဲ့သည်။" : ""));
       }
     } catch (err) { setVisualMessage(err.message || "Could not import visuals."); }
     finally { setVisualBusy(false); }
