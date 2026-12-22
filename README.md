@@ -41,7 +41,7 @@ The project workspace includes an offline CPU narration stage using [Nara Mini v
 3. Download Nara Mini v1 into the app's local model directory:
    ```powershell
    $model = "$env:APPDATA\cs2-recap-studio\models\nara-mini-v1"
-   hf download YeeNyunn/nara-mini-v1 --local-dir $model
+   hf download YeeNyunn/nara-mini-v1 --local-dir $model --include "onnx/**" "frontend/**" "synthesize.py" "requirements.txt" "config.json" "LICENSE" "NOTICE"
    ```
 4. Install its inference dependencies:
    ```powershell
