@@ -1038,9 +1038,16 @@ app.whenReady().then(() => {
     if (!fs.existsSync(synthScript)) throw new Error("Nara Mini model files not found. Download YeeNyunn/nara-mini-v1 into: " + modelDir + " (see README Myanmar TTS setup).");
     const python = String(process.env.NARA_PYTHON || "python");
     const safeName = String(project.title || "CS2-Recap").replace(/[<>:"/\\|?*]+/g,"-").slice(0,80);
-    const save = await dialog.showSaveDialog(mainWindow,{title:"Save Myanmar narration audio",defaultPath:safeName+"-"+voice+".wav",filters:[{name:"WAV audio",extensions:["wav"]}]});
-    if (save.canceled || !save.filePath) return {canceled:true};
-    const outputPath = path.resolve(save.filePath);
+    let outputPath;
+    if(payload?.autoSave===true){
+      const exportDir=path.join(app.getPath("userData"),"exports","project-"+projectId);
+      fs.mkdirSync(exportDir,{recursive:true});
+      outputPath=path.join(exportDir,safeName+"-"+voice+"-"+Date.now()+".wav");
+    }else{
+      const save = await dialog.showSaveDialog(mainWindow,{title:"Save Myanmar narration audio",defaultPath:safeName+"-"+voice+".wav",filters:[{name:"WAV audio",extensions:["wav"]}]});
+      if (save.canceled || !save.filePath) return {canceled:true};
+      outputPath = path.resolve(save.filePath);
+    }
     const chunks=splitNarrationAudioSegments(scriptText,5500);
     if (!chunks.length) throw new Error("No narration text remained after removing headings.");
     const tempDir=fs.mkdtempSync(path.join(app.getPath("temp"),"cs2-narration-"));
@@ -1393,9 +1400,16 @@ app.whenReady().then(() => {
     const duration = readWavDuration(scriptRow.audio_path);
     if (!Number.isFinite(duration) || duration < 1) throw new Error("Narration WAV duration is invalid.");
     const safeName = String(project.title || "CS2-Recap").replace(/[<>:"/\\|?*]+/g, "-").slice(0, 80);
-    const save = await dialog.showSaveDialog(mainWindow, { title: "Render CS2 recap video", defaultPath: safeName + ".mp4", filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
-    if (save.canceled || !save.filePath) return { canceled: true };
-    const outputPath = path.resolve(save.filePath);
+    let outputPath;
+    if(payload?.autoSave===true){
+      const exportDir=path.join(app.getPath("userData"),"exports","project-"+projectId);
+      fs.mkdirSync(exportDir,{recursive:true});
+      outputPath=path.join(exportDir,safeName+"-recap-"+Date.now()+".mp4");
+    }else{
+      const save = await dialog.showSaveDialog(mainWindow, { title: "Render CS2 recap video", defaultPath: safeName + ".mp4", filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+      if (save.canceled || !save.filePath) return { canceled: true };
+      outputPath = path.resolve(save.filePath);
+    }
     const tempDir = fs.mkdtempSync(path.join(app.getPath("temp"), "cs2-video-"));
     try {
       fs.writeFileSync(path.join(tempDir, "subtitles.srt"), subtitleSrt.replace(/\r/g, ""), "utf8");
