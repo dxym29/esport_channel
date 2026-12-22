@@ -1,6 +1,9 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
+const http = require("node:http");
+const https = require("node:https");
+const zlib = require("node:zlib");
 const Database = require("better-sqlite3");
 
 let mainWindow;
@@ -33,6 +36,59 @@ function parseFeed(xml) {
       published_at: tagValue(block, ["pubDate", "published", "updated", "date"])
     };
   }).filter(item => item.url && /^https?:\/\//i.test(item.url));
+}
+
+function requestFeedText(url, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) return reject(new Error("Feed redirected too many times."));
+    const client = url.protocol === "https:" ? https : http;
+    const req = client.get(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; CS2-Recap-Studio/1.0; RSS reader)",
+        "Accept": "application/atom+xml, application/rss+xml, application/xml, text/xml, */*",
+        "Accept-Encoding": "gzip, deflate"
+      },
+      timeout: 15000
+    }, response => {
+      const status = response.statusCode || 0;
+      if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
+        response.resume();
+        try {
+          const nextUrl = new URL(response.headers.location, url);
+          if (!["http:", "https:"].includes(nextUrl.protocol)) return reject(new Error("Feed redirected to an unsupported URL protocol."));
+          resolve(requestFeedText(nextUrl, redirects + 1));
+        } catch (error) { reject(new Error("Invalid feed redirect: " + error.message)); }
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        response.resume();
+        reject(new Error("Feed request failed: HTTP " + status + (response.statusMessage ? " " + response.statusMessage : "")));
+        return;
+      }
+      let stream = response;
+      const encoding = String(response.headers["content-encoding"] || "").toLowerCase();
+      if (encoding === "gzip") stream = response.pipe(zlib.createGunzip());
+      else if (encoding === "deflate") stream = response.pipe(zlib.createInflate());
+      else if (encoding === "br" && zlib.createBrotliDecompress) stream = response.pipe(zlib.createBrotliDecompress());
+      const chunks = [];
+      let size = 0;
+      stream.on("data", chunk => {
+        size += chunk.length;
+        if (size > 1500000) {
+          req.destroy(new Error("Feed is too large (maximum 1.5 MB)."));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      stream.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+      stream.on("error", error => reject(new Error("Could not read feed response: " + error.message)));
+    });
+    req.on("timeout", () => req.destroy(new Error("Feed request timed out after 15 seconds.")));
+    req.on("error", error => {
+      const code = error.code ? " (" + error.code + ")" : "";
+      reject(new Error("Network request failed" + code + ": " + error.message));
+    });
+  });
 }
 
 function initializeDatabase() {
@@ -117,11 +173,12 @@ app.whenReady().then(() => {
     if (!["RSS / Atom Feed", "RSS", "Atom"].includes(source.source_type)) throw new Error("Set the source type to RSS / Atom Feed before collecting.");
     const parsedUrl = new URL(source.url);
     if (!["http:", "https:"].includes(parsedUrl.protocol)) throw new Error("Only HTTP and HTTPS feed URLs are supported.");
-    const response = await fetch(parsedUrl, { headers: { "User-Agent": "CS2-Recap-Studio/1.0 (+RSS reader)", "Accept": "application/atom+xml, application/rss+xml, application/xml, text/xml, */*" }, signal: AbortSignal.timeout(15000), redirect: "follow" });
-    if (!response.ok) throw new Error("Feed request failed: HTTP " + response.status);
-    const contentType = response.headers.get("content-type") || "";
-    const xml = await response.text();
-    if (xml.length > 1500000) throw new Error("Feed is too large (maximum 1.5 MB).");
+    let xml;
+    try {
+      xml = await requestFeedText(parsedUrl);
+    } catch (error) {
+      throw new Error("Could not connect to feed: " + (error.message || String(error)));
+    }
     if (!/<(?:[\w.-]+:)?(?:rss|feed|rdf:RDF)\b/i.test(xml.slice(0, 5000))) throw new Error("This URL did not return a recognizable RSS or Atom feed.");
     const items = parseFeed(xml);
     if (!items.length) throw new Error("The feed was recognized, but no usable entries with links were found.");
