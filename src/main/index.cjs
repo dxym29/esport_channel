@@ -1014,8 +1014,16 @@ app.whenReady().then(() => {
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", outputPath);
       await runChildProcess(ffmpeg, args, { cwd: tempDir, timeoutMs: 4 * 60 * 60 * 1000 });
       if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("FFmpeg did not produce a valid MP4 file.");
+      db.prepare("UPDATE project_scripts SET subtitle_srt=?,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(subtitleSrt, projectId);
       return { canceled: false, output_path: outputPath, duration_seconds: duration, visual_count: visuals.length };
     } finally { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
+  });
+  ipcMain.handle("projects:video:open", async (_event, payload) => {
+    const filePath = path.resolve(String(payload?.filePath || ""));
+    if (!filePath.toLowerCase().endsWith(".mp4") || !fs.existsSync(filePath)) throw new Error("Rendered MP4 file not found.");
+    const error = await shell.openPath(filePath);
+    if (error) throw new Error(error);
+    return { opened: true };
   });
   ipcMain.handle("projects:script:save", (_event, payload) => {
     const projectId = Number(payload?.projectId);
