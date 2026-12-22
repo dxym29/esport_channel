@@ -1361,7 +1361,7 @@ app.whenReady().then(() => {
     const findCandidate=db.prepare("SELECT id FROM story_candidates WHERE canonical_url=?");
     const insertCandidate=db.prepare("INSERT INTO story_candidates(canonical_url,title,description,published_at) VALUES(?,?,?,?)");
     const updateCandidate=db.prepare("UPDATE story_candidates SET title=?,description=?,published_at=?,last_seen_at=CURRENT_TIMESTAMP,category=?,relevance='review',importance=?,confidence='low',relevance_score=?,matched_terms=?,analyzed_at=CURRENT_TIMESTAMP,research_status='metadata_only',research_summary=? WHERE id=?");
-    const insertSourceItem=db.prepare("INSERT INTO source_items(source_id,title,url,description,published_at,article_title,article_text) VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_id,url) DO UPDATE SET title=excluded.title,description=excluded.description,published_at=excluded.published_at,article_title=excluded.article_title,article_text=excluded.article_text");
+    const insertSourceItem=db.prepare("INSERT INTO source_items(source_id,title,url,description,published_at,article_title,article_text,article_fetch_error) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(source_id,url) DO UPDATE SET title=excluded.title,description=excluded.description,published_at=excluded.published_at,article_title=excluded.article_title,article_text=excluded.article_text,article_fetch_error=excluded.article_fetch_error");
     const findSourceItem=db.prepare("SELECT id FROM source_items WHERE source_id=? AND url=?");
     const linkSource=db.prepare("INSERT INTO story_candidate_sources(candidate_id,source_id,source_item_id,source_name,source_url) VALUES(?,?,?,?,?) ON CONFLICT(candidate_id,source_id) DO UPDATE SET source_item_id=excluded.source_item_id,source_name=excluded.source_name,source_url=excluded.source_url");
     const findProjectItem=db.prepare("SELECT 1 FROM project_story_items WHERE project_id=? AND story_candidate_id=?");
@@ -1374,7 +1374,7 @@ app.whenReady().then(() => {
       let candidate=findCandidate.get(item.url);
       if(!candidate){const inserted=insertCandidate.run(item.url,item.title||"CS2 Moment",description,item.published_at||"");candidate={id:Number(inserted.lastInsertRowid)};}
       updateCandidate.run(item.title||"CS2 Moment",description,item.published_at||"",item.moment_kind||"Gameplay Moment",category?.key==="moment_clutch"||category?.key==="moment_bestplay"?3:2,3,JSON.stringify([item.content_type,item.channel_title]),"Video title/description metadata only; inspect the source video before asserting the exact gameplay event.",candidate.id);
-      insertSourceItem.run(source.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description);
+      insertSourceItem.run(source.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,"YouTube video metadata only; video frames and transcript have not been analyzed.");
       const sourceItem=findSourceItem.get(source.id,item.url);
       linkSource.run(candidate.id,source.id,sourceItem?.id||null,sourceName,item.url);
       if(selected.length<4&&!findProjectItem.get(id,candidate.id)){
