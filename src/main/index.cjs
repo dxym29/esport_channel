@@ -15,7 +15,7 @@ function decodeXml(value) {
 }
 function tagValue(block, names) {
   for (const name of names) {
-    const re = new RegExp("<(?:[\w.-]+:)?"+name+"(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w.-]+:)?"+name+"\s*>", "i");
+    const re = new RegExp("<(?:[\\w.-]+:)?"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?"+name+"\\s*>", "i");
     const match = block.match(re);
     if (match) return decodeXml(match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
   }
