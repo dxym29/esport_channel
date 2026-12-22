@@ -52,6 +52,9 @@ export default function App() {
   const [publishBusy,setPublishBusy] = useState(false);
   const [youtubeAuth,setYoutubeAuth] = useState({configured:false,connected:false,secureStorage:false});
   const [youtubeAuthBusy,setYoutubeAuthBusy] = useState(false);
+  const [youtubeUploadBusy,setYoutubeUploadBusy] = useState(false);
+  const [youtubeUploadProgress,setYoutubeUploadProgress] = useState(null);
+  const [youtubeUploaded,setYoutubeUploaded] = useState(null);
   const [scriptBusy, setScriptBusy] = useState(false);
   const [scriptMessage, setScriptMessage] = useState("");
   const [selectionMessage, setSelectionMessage] = useState("");
@@ -82,6 +85,8 @@ export default function App() {
     refresh();
     window.studio.getAutomationSettings().then(setAutomationSettings).catch(err => setAutomationMessage(err.message || "Could not load automation settings."));
     window.studio.getYouTubeAuthStatus().then(setYoutubeAuth).catch(() => {});
+    const stopUploadProgress = window.studio.onYouTubeUploadProgress(data => { if (data.projectId === selectedProject?.id) setYoutubeUploadProgress(data); });
+    return stopUploadProgress;
   }, []);
 
   async function analyzeStories() {
@@ -171,6 +176,7 @@ export default function App() {
       const publishMeta = await window.studio.getProjectPublishMetadata(project.id);
       setPublishMeta({...publishMeta,tags:publishMeta.tags || []});
       setPublishMessage("");
+      setYoutubeUploadProgress(null); setYoutubeUploaded(null);
       const qc = await window.studio.getProjectQC(project.id);
       setQcChecks(qc.checks || {facts:false,narration:false,subtitles:false,visuals:false,rights:false,full_playback:false});
       setQcApproved(Boolean(qc.approved));
@@ -356,6 +362,16 @@ export default function App() {
     } catch (err) { setPublishMessage(err.message || "Could not save publishing metadata."); }
     finally { setPublishBusy(false); }
   }
+  async function uploadProjectToYouTube() {
+    if (!selectedProject) return;
+    setYoutubeUploadBusy(true); setPublishMessage(""); setYoutubeUploadProgress({percent:0,uploadedBytes:0,totalBytes:0});
+    try {
+      const result = await window.studio.uploadProjectToYouTube(selectedProject.id);
+      setYoutubeUploaded(result); setYoutubeUploadProgress({percent:100,complete:true,uploadedBytes:0,totalBytes:0});
+      setPublishMessage("YouTube သို့ upload ပြီးပါပြီ။ Video ID: "+result.videoId+" · Visibility: "+result.privacy_status);
+    } catch (err) { setPublishMessage(err.message || "YouTube upload failed. You can retry; the resumable session is retained when possible."); }
+    finally { setYoutubeUploadBusy(false); }
+  }
   async function saveProjectQC() {
     if (!selectedProject) return;
     setQcBusy(true); setQcMessage("");
@@ -527,7 +543,9 @@ export default function App() {
                  <label className="publish-field">Visibility <select value={publishMeta.privacy_status} onChange={event=>setPublishMeta(current=>({...current,privacy_status:event.target.value}))}><option value="private">Private (default)</option><option value="unlisted">Unlisted</option></select></label>
                  <div className="script-actions"><button className="secondary-button" disabled={publishBusy || !publishMeta.title.trim()} onClick={savePublishMetadata}>{publishBusy ? "Saving…" : "Save metadata draft"}</button></div>
                  {publishMessage && <p className="story-analysis-message">{publishMessage}</p>}
-                 <p className="narration-note">Upload မလုပ်သေးပါ။ Public visibility မပါဝင်သေးပါ။ နောက်တစ်ဆင့်တွင် Google OAuth ချိတ်ဆက်ပြီး QC-approved MP4 ကိုသာ Upload လုပ်မည်။</p>
+                 <div className="script-actions"><button className="primary-button small" disabled={youtubeUploadBusy || !youtubeAuth.connected || !qcApproved || !renderPath || !publishMeta.title.trim()} onClick={uploadProjectToYouTube}>{youtubeUploadBusy ? "Uploading…" : "Upload QC-approved MP4 to YouTube"}</button>{youtubeUploaded?.url && <a className="text-button" href={youtubeUploaded.url} onClick={event=>{event.preventDefault();window.studio.openExternal(youtubeUploaded.url);}}>Open uploaded video ↗</a>}</div>
+                 {youtubeUploadProgress && <div className="upload-progress"><div className="upload-progress-label"><b>{youtubeUploadProgress.complete ? "Upload complete" : "Upload progress"}</b><span>{youtubeUploadProgress.percent || 0}%</span></div><div className="upload-progress-track"><span style={{width:(youtubeUploadProgress.percent||0)+"%"}} /></div>{youtubeUploadProgress.totalBytes > 0 && <small>{(youtubeUploadProgress.uploadedBytes/1048576).toFixed(1)} / {(youtubeUploadProgress.totalBytes/1048576).toFixed(1)} MB</small>}</div>}
+                 <p className="narration-note">Upload သည် လက်ရှိ QC-approved Long Recap MP4 ကိုသာ အသုံးပြုသည်။ Private ကို default ထားပြီး Unlisted ကို ရွေးနိုင်သည်။ Public upload မရှိပါ။ မအောင်မြင်လျှင် ပြန်နှိပ်၍ resumable session မှ ဆက်လုပ်နိုင်သည်။</p>
                </div>
               <p className="script-disclaimer">ဒီဇာတ်ညွှန်းကို Gemini က ရင်းမြစ်စာသားများအပေါ် အခြေခံပြီး ရေးသားထားခြင်းဖြစ်သည်။ Score၊ ရလဒ်၊ quote၊ roster နှင့် player အချက်အလက်များကို မူရင်းရင်းမြစ်များနှင့် ထပ်မံစစ်ဆေးပြီးမှ အသုံးပြုပါ။</p>
             </div>
