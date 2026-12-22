@@ -1319,11 +1319,13 @@ app.whenReady().then(() => {
     const apiKey=String(process.env.YOUTUBE_API_KEY||"").trim();
     if(!apiKey) throw new Error("YOUTUBE_API_KEY မရှိသေးပါ။ YouTube Data API v3 ကို Enable လုပ်ထားသော Google API key ကို project .env ထဲတွင် ထည့်ပါ။");
     const categories=[
-      {key:"highlights",label:"Match Highlights",query:"Counter-Strike 2 CS2 professional match highlights best plays tournament"},
-      {key:"clutch_ace",label:"Clutch & Ace",query:"CS2 Counter-Strike 2 pro 1vX clutch ace best plays"},
-      {key:"wtf",label:"WTF Moments",query:"CS2 Counter-Strike 2 funny WTF unexpected gameplay moments"},
-      {key:"fails",label:"Fails & Whiffs",query:"CS2 Counter-Strike 2 funny fails whiffs missed shots"},
-      {key:"player",label:"Player & Community Moments",query:"CS2 Counter-Strike 2 pro player reactions interviews funny moments"}
+      {key:"moment_clutch",label:"Clutch & Ace",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 insane clutch 1v3 1v4 1v5 ace pro match"},
+      {key:"moment_bestplay",label:"Best Plays & Multi-kills",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 best plays insane multi kill highlight pro"},
+      {key:"moment_comeback",label:"Comebacks & Big Rounds",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 insane comeback overtime match point round"},
+      {key:"moment_wtf",label:"WTF & Funny Moments",kind:"Community Moment",query:"CS2 Counter Strike 2 funniest WTF unexpected moments"},
+      {key:"moment_fails",label:"Fails & Whiffs",kind:"Community Moment",query:"CS2 Counter Strike 2 pro fails whiffs funny missed shots"},
+      {key:"moment_reactions",label:"Player Reactions & Interviews",kind:"Player Moment",query:"CS2 Counter Strike 2 pro player reaction interview emotional moments"},
+      {key:"moment_highlights",label:"Tournament Highlights",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 tournament best moments highlights official"}
     ];
     const cached=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=? AND datetime(fetched_at)>datetime('now','-12 hours')");
     const saveCache=db.prepare(`INSERT INTO project_video_discovery_cache(project_id,category_key,query_text,items_json,fetched_at)
@@ -1331,31 +1333,21 @@ app.whenReady().then(() => {
     const results=[];let failed=0,cacheHits=0;
     for(const category of categories){
       const saved=cached.get(id,category.key);
-      if(saved){
-        try{const items=JSON.parse(saved.items_json||"[]");if(Array.isArray(items)){results.push(...items);cacheHits++;continue;}}catch{}
-      }
-      const search=async(creativeCommon)=>{
-        const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
-        endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");
-        if(creativeCommon)endpoint.searchParams.set("videoLicense","creativeCommon");
-        endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","5");
-        endpoint.searchParams.set("order","relevance");endpoint.searchParams.set("q",category.query);endpoint.searchParams.set("key",apiKey);
+      if(saved){try{const items=JSON.parse(saved.items_json||"[]");if(Array.isArray(items)){results.push(...items);cacheHits++;continue;}}catch{}}
+      const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
+      endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");
+      endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","5");
+      endpoint.searchParams.set("order","date");endpoint.searchParams.set("publishedAfter",new Date(Date.now()-90*24*60*60*1000).toISOString());
+      endpoint.searchParams.set("relevanceLanguage","en");endpoint.searchParams.set("q",category.query);endpoint.searchParams.set("key",apiKey);
+      try{
         const response=await youtubeRequest(endpoint.toString());let data={};try{data=JSON.parse(response.body);}catch{}
         if(response.status<200||response.status>=300)throw new Error(data?.error?.message||("HTTP "+response.status));
-        return (data.items||[]).map(item=>({item,creativeCommon}));
-      };
-      try{
-        let matches=await search(true);
-        if(!matches.length)matches=await search(false);
-        const items=[];
-        for(const match of matches){
-          const item=match.item,videoId=String(item?.id?.videoId||"");
-          if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))continue;
+        const items=(data.items||[]).map(item=>{
+          const videoId=String(item?.id?.videoId||"");if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))return null;
           const sn=item.snippet||{};
-          items.push({video_id:videoId,story_id:null,story_title:category.label,content_type:category.label,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,800),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:match.creativeCommon?"Creative Commons search filter (verify license)":"General search result — RIGHTS UNVERIFIED",rights_verified:false,url:"https://www.youtube.com/watch?v="+videoId,query:category.query});
-        }
-        saveCache.run(id,category.key,category.query,JSON.stringify(items));
-        results.push(...items);
+          return {video_id:videoId,story_id:null,story_title:category.label,content_type:category.label,moment_kind:category.kind,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,1200),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:"Video discovery metadata — editorial review required",rights_verified:false,url:"https://www.youtube.com/watch?v="+videoId,query:category.query};
+        }).filter(Boolean);
+        saveCache.run(id,category.key,category.query,JSON.stringify(items));results.push(...items);
       }catch(error){
         failed++;console.warn("YouTube "+category.label+" discovery failed:",error.message);
         const stale=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=?").get(id,category.key);
@@ -1363,8 +1355,38 @@ app.whenReady().then(() => {
       }
     }
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()];
-    return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12};
+    const sourceName="YouTube CS2 Moment Discovery";
+    let source=db.prepare("SELECT id FROM sources WHERE name=? AND url=? LIMIT 1").get(sourceName,"https://www.youtube.com/");
+    if(!source){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(sourceName,"Video Discovery","https://www.youtube.com/","YouTube search metadata for CS2 gameplay and community moments; descriptions are not independent verification.");source={id:Number(inserted.lastInsertRowid)};}
+    const findCandidate=db.prepare("SELECT id FROM story_candidates WHERE canonical_url=?");
+    const insertCandidate=db.prepare("INSERT INTO story_candidates(canonical_url,title,description,published_at) VALUES(?,?,?,?)");
+    const updateCandidate=db.prepare("UPDATE story_candidates SET title=?,description=?,published_at=?,last_seen_at=CURRENT_TIMESTAMP,category=?,relevance='review',importance=?,confidence='low',relevance_score=?,matched_terms=?,analyzed_at=CURRENT_TIMESTAMP,research_status='metadata_only',research_summary=? WHERE id=?");
+    const insertSourceItem=db.prepare("INSERT INTO source_items(source_id,title,url,description,published_at,article_title,article_text) VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_id,url) DO UPDATE SET title=excluded.title,description=excluded.description,published_at=excluded.published_at,article_title=excluded.article_title,article_text=excluded.article_text");
+    const findSourceItem=db.prepare("SELECT id FROM source_items WHERE source_id=? AND url=?");
+    const linkSource=db.prepare("INSERT INTO story_candidate_sources(candidate_id,source_id,source_item_id,source_name,source_url) VALUES(?,?,?,?,?) ON CONFLICT(candidate_id,source_id) DO UPDATE SET source_item_id=excluded.source_item_id,source_name=excluded.source_name,source_url=excluded.source_url");
+    const findProjectItem=db.prepare("SELECT 1 FROM project_story_items WHERE project_id=? AND story_candidate_id=?");
+    let rank=Number(db.prepare("SELECT COALESCE(MAX(selection_rank),0) AS n FROM project_story_items WHERE project_id=?").get(id).n);
+    let addedToProject=0;
+    const selected=[];
+    for(const item of unique){
+      const category=categories.find(c=>c.label===item.content_type);
+      const description=["YouTube moment-discovery metadata only; the video itself has not been inspected by the app.", "Category: "+(item.content_type||"CS2 Moment"), "Channel: "+item.channel_title, "Video title: "+item.title, "Published: "+item.published_at, "Uploader description: "+item.description, "Video URL: "+item.url].join("\n");
+      let candidate=findCandidate.get(item.url);
+      if(!candidate){const inserted=insertCandidate.run(item.url,item.title||"CS2 Moment",description,item.published_at||"");candidate={id:Number(inserted.lastInsertRowid)};}
+      updateCandidate.run(item.title||"CS2 Moment",description,item.published_at||"",item.moment_kind||"Gameplay Moment",category?.key==="moment_clutch"||category?.key==="moment_bestplay"?3:2,3,JSON.stringify([item.content_type,item.channel_title]),"Video title/description metadata only; inspect the source video before asserting the exact gameplay event.",candidate.id);
+      insertSourceItem.run(source.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description);
+      const sourceItem=findSourceItem.get(source.id,item.url);
+      linkSource.run(candidate.id,source.id,sourceItem?.id||null,sourceName,item.url);
+      if(selected.length<4&&!findProjectItem.get(id,candidate.id)){
+        rank++;db.prepare("INSERT INTO project_story_items(project_id,story_candidate_id,selection_rank) VALUES(?,?,?)").run(id,candidate.id,rank);
+        selected.push(item);addedToProject++;
+      }
+      item.story_id=candidate.id;
+    }
+    const projectStories=db.prepare("SELECT c.*,ps.selection_rank FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id").all(id);
+    return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,project_stories:projectStories};
   });
+
   ipcMain.handle("projects:visuals:generate-cards", async (_event, projectId) => generateEditorialVisualCards(projectId));
   ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
     const id = Number(projectId);
