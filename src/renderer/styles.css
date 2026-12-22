@@ -205,3 +205,15 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .story-evidence-excerpt{font-size:9px;line-height:1.55;color:#a8b3c1;margin:7px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .story-evidence-error{font-size:8px;color:#e39b9b;margin:6px 0 0;overflow-wrap:anywhere}
 .story-evidence-note{font-size:8px;color:#8a96a5;margin:9px 0 0}
+
+/* Story selection and project handoff */
+.story-select{display:flex;align-items:center;gap:5px;color:#8793a2;font-size:8px;white-space:nowrap}
+.story-select input{accent-color:#e6a34c}
+.project-stories-section{min-height:0;margin-bottom:14px}
+.project-story-list{display:grid;gap:7px}
+.project-story-item{display:flex;align-items:flex-start;gap:10px;padding:9px;border:1px solid #293340;border-radius:6px;background:#121923}
+.project-story-rank{font:600 11px 'Space Grotesk';color:#e6a34c}
+.project-story-item b,.project-story-item small{display:block}
+.project-story-item b{font-size:10px;color:#e2e8f0}
+.project-story-item small{font-size:8px;color:#8c98a8;margin-top:4px}
+.project-story-empty{font-size:10px;color:#8994a2}
