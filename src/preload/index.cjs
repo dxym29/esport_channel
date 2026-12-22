@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("studio", {
   addProjectVisuals: (projectId) => ipcRenderer.invoke("projects:visuals:add", projectId),
   removeProjectVisual: (payload) => ipcRenderer.invoke("projects:visuals:remove", payload),
   renderProjectVideo: (payload) => ipcRenderer.invoke("projects:video:render", payload),
+  openProjectVideo: (payload) => ipcRenderer.invoke("projects:video:open", payload),
   createProjectFromStories: (payload) => ipcRenderer.invoke("projects:create-from-stories", payload),
   listSources: () => ipcRenderer.invoke("sources:list"),
   listStories: () => ipcRenderer.invoke("stories:list"),
