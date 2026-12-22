@@ -28,6 +28,7 @@ npm run start
 - Cross-source story inbox with canonical URL deduplication
 - Local CS2 relevance triage, story category, priority score, confidence, and review filters
 - Cross-source evidence triage with bounded full-article retrieval (up to 8 article pages per manual research run), readable-text extraction, cautious score-candidate extraction, and disagreement flags; it does not certify facts; expandable per-story evidence panel shows each linked source, full-article/RSS-only/failure status, publication date, and a short excerpt
+- Local editorial shortlist ranks eligible CS2 stories by relevance, priority, source count, retrieved article evidence, and recency; selected stories can be grouped into a persistent recap project and viewed in its workspace
 - Automatic RSS collection on app startup and at a configurable interval (default: 15 minutes); runs while the desktop app is open
 - Collection run history and per-source error logging
 - Dashboard shell for the planned analysis, narration, rendering, and review workflow
