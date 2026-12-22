@@ -451,6 +451,57 @@ function buildEstimatedSrt(scriptText) {
   }).join("\n\n");
 }
 
+function readWavDuration(filePath) {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const header = Buffer.alloc(12);
+    if (fs.readSync(fd, header, 0, 12, 0) !== 12 || header.toString("ascii", 0, 4) !== "RIFF" || header.toString("ascii", 8, 12) !== "WAVE") {
+      throw new Error("Narration file is not a supported WAV file.");
+    }
+    let offset = 12;
+    let byteRate = 0;
+    let dataBytes = 0;
+    const chunkHeader = Buffer.alloc(8);
+    while (offset < fs.fstatSync(fd).size) {
+      if (fs.readSync(fd, chunkHeader, 0, 8, offset) !== 8) break;
+      const id = chunkHeader.toString("ascii", 0, 4);
+      const size = chunkHeader.readUInt32LE(4);
+      if (id === "fmt ") {
+        const fmt = Buffer.alloc(Math.min(size, 64));
+        fs.readSync(fd, fmt, 0, fmt.length, offset + 8);
+        if (fmt.length >= 12) byteRate = fmt.readUInt32LE(8);
+      } else if (id === "data") {
+        dataBytes = size;
+        break;
+      }
+      offset += 8 + size + (size % 2);
+    }
+    if (!byteRate || !dataBytes) throw new Error("Could not read WAV duration metadata.");
+    return dataBytes / byteRate;
+  } finally { fs.closeSync(fd); }
+}
+
+function runChildProcess(executable, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args, { windowsHide: true, ...options });
+    let stdout = "", stderr = "", settled = false;
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(new Error("Process timed out."));
+    }, options.timeoutMs || 2 * 60 * 60 * 1000);
+    function finish(error) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      error ? reject(error) : resolve({ stdout: stdout.trim(), stderr: stderr.trim() });
+    }
+    child.stdout?.on("data", chunk => { stdout = (stdout + chunk.toString()).slice(-12000); });
+    child.stderr?.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-12000); });
+    child.on("error", error => finish(new Error("Could not start " + executable + ": " + error.message)));
+    child.on("close", code => code === 0 ? finish() : finish(new Error(path.basename(executable) + " failed (exit " + code + "): " + (stderr || stdout || "No diagnostic output."))));
+  });
+}
+
 function initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
@@ -539,6 +590,15 @@ function initializeDatabase() {
       sources_json TEXT NOT NULL DEFAULT '[]',
       generated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS project_visuals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id INTEGER NOT NULL,
+      file_path TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -867,6 +927,95 @@ app.whenReady().then(() => {
     if (result.canceled || !result.filePath) return { canceled:true };
     fs.writeFileSync(result.filePath, subtitleSrt.replace(/\n/g,"\r\n"), "utf8");
     return { canceled:false, filePath:result.filePath };
+  });
+  ipcMain.handle("projects:visuals:list", (_event, projectId) => {
+    const id = Number(projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
+  });
+  ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
+    const id = Number(projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: "Import owned or licensed CS2 still images",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "Still images", extensions: ["jpg", "jpeg", "png", "webp", "bmp"] }]
+    });
+    if (picked.canceled || !picked.filePaths.length) return { canceled: true, added: 0 };
+    const allowed = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp"]);
+    const chosen = picked.filePaths.slice(0, 100);
+    const projectDir = path.join(app.getPath("userData"), "media", "project-" + id, "visuals");
+    fs.mkdirSync(projectDir, { recursive: true });
+    const insert = db.prepare("INSERT INTO project_visuals (project_id,file_path,original_name,sort_order) VALUES (?,?,?,?)");
+    let added = 0;
+    const existing = db.prepare("SELECT COALESCE(MAX(sort_order),0) AS max_order FROM project_visuals WHERE project_id=?").get(id).max_order;
+    for (const sourcePath of chosen) {
+      const ext = path.extname(sourcePath).toLowerCase();
+      if (!allowed.has(ext)) continue;
+      const stat = fs.statSync(sourcePath);
+      if (!stat.isFile() || stat.size > 40 * 1024 * 1024) continue;
+      const target = path.join(projectDir, "visual-" + Date.now() + "-" + (existing + added + 1) + ext);
+      fs.copyFileSync(sourcePath, target);
+      insert.run(id, target, path.basename(sourcePath), existing + added + 1);
+      added++;
+    }
+    return { canceled: false, added, visuals: db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id) };
+  });
+  ipcMain.handle("projects:visuals:remove", (_event, payload) => {
+    const projectId = Number(payload?.projectId), visualId = Number(payload?.visualId);
+    if (!Number.isSafeInteger(projectId) || projectId < 1 || !Number.isSafeInteger(visualId) || visualId < 1) throw new Error("Invalid visual selection.");
+    const row = db.prepare("SELECT * FROM project_visuals WHERE id=? AND project_id=?").get(visualId, projectId);
+    if (!row) throw new Error("Visual not found in this project.");
+    const ownedDir = path.resolve(app.getPath("userData"), "media", "project-" + projectId, "visuals") + path.sep;
+    const resolved = path.resolve(row.file_path);
+    if (resolved.startsWith(ownedDir) && fs.existsSync(resolved)) fs.unlinkSync(resolved);
+    db.prepare("DELETE FROM project_visuals WHERE id=? AND project_id=?").run(visualId, projectId);
+    return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
+  });
+  ipcMain.handle("projects:video:render", async (_event, payload) => {
+    const projectId = Number(payload?.projectId);
+    if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
+    const project = db.prepare("SELECT title FROM projects WHERE id=?").get(projectId);
+    if (!project) throw new Error("Project not found.");
+    const scriptRow = db.prepare("SELECT audio_path,subtitle_srt FROM project_scripts WHERE project_id=?").get(projectId);
+    if (!scriptRow?.audio_path || !fs.existsSync(scriptRow.audio_path)) throw new Error("Generate and save the narration WAV before rendering.");
+    if (!scriptRow.subtitle_srt?.trim()) throw new Error("Generate or save Myanmar SRT subtitles before rendering.");
+    const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
+    if (!visuals.length) throw new Error("Import at least one owned or licensed still image before rendering.");
+    for (const visual of visuals) if (!fs.existsSync(visual.file_path)) throw new Error("Missing visual file: " + visual.original_name + ". Remove and import it again.");
+    const ffmpeg = String(process.env.FFMPEG_PATH || "ffmpeg").trim().replace(/^"|"$/g, "");
+    const probe = await runChildProcess(ffmpeg, ["-hide_banner", "-version"], { timeoutMs: 15000 });
+    const filters = await runChildProcess(ffmpeg, ["-hide_banner", "-filters"], { timeoutMs: 15000 });
+    if (!/\bsubtitles\b/.test(filters.stdout + filters.stderr)) throw new Error("This FFmpeg build has no subtitles/libass filter. Install a full FFmpeg build with libass support.");
+    const encoders = await runChildProcess(ffmpeg, ["-hide_banner", "-encoders"], { timeoutMs: 15000 });
+    if (!/\blibx264\b/.test(encoders.stdout + encoders.stderr)) throw new Error("This FFmpeg build has no libx264 encoder.");
+    const duration = readWavDuration(scriptRow.audio_path);
+    if (!Number.isFinite(duration) || duration < 1) throw new Error("Narration WAV duration is invalid.");
+    const safeName = String(project.title || "CS2-Recap").replace(/[<>:"/\\|?*]+/g, "-").slice(0, 80);
+    const save = await dialog.showSaveDialog(mainWindow, { title: "Render CS2 recap video", defaultPath: safeName + ".mp4", filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+    if (save.canceled || !save.filePath) return { canceled: true };
+    const outputPath = path.resolve(save.filePath);
+    const tempDir = fs.mkdtempSync(path.join(app.getPath("temp"), "cs2-video-"));
+    try {
+      fs.writeFileSync(path.join(tempDir, "subtitles.srt"), scriptRow.subtitle_srt.replace(/\r/g, ""), "utf8");
+      const args = ["-hide_banner", "-y"];
+      const segmentDuration = duration / visuals.length;
+      visuals.forEach((visual, index) => {
+        args.push("-loop", "1", "-framerate", "30", "-t", String(index === visuals.length - 1 ? duration - segmentDuration * index : segmentDuration), "-i", visual.file_path);
+      });
+      args.push("-i", scriptRow.audio_path);
+      const filterParts = visuals.map((visual, index) =>
+        "[" + index + ":v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v" + index + "]"
+      );
+      filterParts.push(visuals.map((visual, index) => "[v" + index + "]").join("") + "concat=n=" + visuals.length + ":v=1:a=0[base]");
+      filterParts.push("[base]subtitles=filename=subtitles.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=0,MarginV=48'[vout]");
+      args.push("-filter_complex", filterParts.join(";"), "-map", "[vout]", "-map", visuals.length + ":a:0", "-shortest",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", outputPath);
+      await runChildProcess(ffmpeg, args, { cwd: tempDir, timeoutMs: 4 * 60 * 60 * 1000 });
+      if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("FFmpeg did not produce a valid MP4 file.");
+      return { canceled: false, output_path: outputPath, duration_seconds: duration, visual_count: visuals.length };
+    } finally { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
   });
   ipcMain.handle("projects:script:save", (_event, payload) => {
     const projectId = Number(payload?.projectId);
