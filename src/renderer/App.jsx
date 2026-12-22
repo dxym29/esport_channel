@@ -681,14 +681,14 @@ function StoryEvidence({ evidenceJson }) {
       <div className="story-evidence-item" key={index}>
         <div className="story-evidence-heading">
           <b>{item.source_name || "Unknown source"}</b>
-          <span className={item.fetched ? "evidence-status fetched" : item.fetch_error ? "evidence-status failed" : "evidence-status snippet"}>
-            {item.fetched ? "FULL ARTICLE" : item.fetch_error ? "FETCH FAILED" : "RSS SNIPPET"}
+          <span className={item.video_analyzed ? "evidence-status fetched" : item.metadata_only ? "evidence-status snippet" : item.fetched ? "evidence-status fetched" : item.fetch_error ? "evidence-status failed" : "evidence-status snippet"}>
+            {item.video_analyzed ? "VIDEO ANALYZED" : item.metadata_only ? "VIDEO METADATA" : item.fetched ? "FULL ARTICLE" : item.fetch_error ? "FETCH FAILED" : "RSS SNIPPET"}
           </span>
           {item.url && <button className="text-button" onClick={() => window.studio.openExternal(item.url)}>Open source ↗</button>}
         </div>
         {item.article_title && <div className="story-evidence-title">{item.article_title}</div>}
         {item.published_at && <small>{item.published_at}</small>}
-        {item.fetch_error && <p className="story-evidence-error">{item.fetch_error}</p>}
+        {item.fetch_error && !item.video_analyzed && !item.metadata_only && <p className="story-evidence-error">{item.fetch_error}</p>}{item.video_analyzed && <p className="story-evidence-excerpt">Gemini video analysis · AI-generated timestamps require playback review.</p>}
         {item.excerpt && <p className="story-evidence-excerpt">{item.excerpt}{item.excerpt.length >= 700 ? "…" : ""}</p>}
       </div>
     ))}</div>
