@@ -6,7 +6,35 @@ const Database = require("better-sqlite3");
 let mainWindow;
 let db;
 
-function initializeDatabase() {
+
+function decodeXml(value) {
+  return String(value || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).trim();
+}
+function tagValue(block, names) {
+  for (const name of names) {
+    const re = new RegExp("<(?:[\\w.-]+:)?"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?"+name+"\\s*>", "i");
+    const match = block.match(re);
+    if (match) return decodeXml(match[1].replace(/<[^>]+>/g, " ").replace(/\\s+/g, " "));
+  }
+  return "";
+}
+function parseFeed(xml) {
+  const blocks = [...xml.matchAll(/<(item|entry)(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1\\s*>/gi)].map(m => m[0]);
+  return blocks.slice(0, 100).map(block => {
+    const atomLink = block.match(/<(?:[\\w.-]+:)?link\\b[^>]*href=["']([^"']+)["'][^>]*>/i);
+    const link = tagValue(block, ["link", "guid"]) || (atomLink ? decodeXml(atomLink[1]) : "");
+    return {
+      title: tagValue(block, ["title"]) || "Untitled item",
+      url: link,
+      description: tagValue(block, ["description", "summary", "content"]),
+      published_at: tagValue(block, ["pubDate", "published", "updated", "date"])
+    };
+  }).filter(item => item.url && /^https?:\\/\\//i.test(item.url));
+}
+\nfunction initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
   db = new Database(path.join(dataDir, "cs2-recap-studio.sqlite"));
@@ -27,6 +55,17 @@ function initializeDatabase() {
     CREATE TABLE IF NOT EXISTS error_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER, stage TEXT,
       message TEXT NOT NULL, details TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS source_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      published_at TEXT NOT NULL DEFAULT '',
+      collected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(source_id, url),
+      FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS sources (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,7 +104,33 @@ app.whenReady().then(() => {
     return db.prepare("SELECT * FROM projects WHERE id = ?").get(result.lastInsertRowid);
   });
   ipcMain.handle("sources:list", () => db.prepare("SELECT * FROM sources ORDER BY updated_at DESC, id DESC").all());
-  ipcMain.handle("sources:open-external", async (_event, rawUrl) => {
+
+  ipcMain.handle("sources:items", (_event, id) => {
+    return db.prepare("SELECT * FROM source_items WHERE source_id=? ORDER BY COALESCE(published_at, collected_at) DESC, id DESC LIMIT 100").all(Number(id));
+  });
+  ipcMain.handle("sources:collect", async (_event, id) => {
+    const source = db.prepare("SELECT * FROM sources WHERE id=?").get(Number(id));
+    if (!source) throw new Error("Source not found.");
+    if (source.status !== "active") throw new Error("This source is paused. Activate it before collecting.");
+    if (!source.url) throw new Error("Add a feed URL first.");
+    if (!["RSS / Atom Feed", "RSS", "Atom"].includes(source.source_type)) throw new Error("Set the source type to RSS / Atom Feed before collecting.");
+    const parsedUrl = new URL(source.url);
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) throw new Error("Only HTTP and HTTPS feed URLs are supported.");
+    const response = await fetch(parsedUrl, { headers: { "User-Agent": "CS2-Recap-Studio/1.0 (+RSS reader)", "Accept": "application/atom+xml, application/rss+xml, application/xml, text/xml, */*" }, signal: AbortSignal.timeout(15000), redirect: "follow" });
+    if (!response.ok) throw new Error("Feed request failed: HTTP " + response.status);
+    const contentType = response.headers.get("content-type") || "";
+    const xml = await response.text();
+    if (xml.length > 1500000) throw new Error("Feed is too large (maximum 1.5 MB).");
+    if (!/<(?:[\\w.-]+:)?(?:rss|feed|rdf:RDF)\\b/i.test(xml.slice(0, 5000))) throw new Error("This URL did not return a recognizable RSS or Atom feed.");
+    const items = parseFeed(xml);
+    if (!items.length) throw new Error("The feed was recognized, but no usable entries with links were found.");
+    const insert = db.prepare("INSERT OR IGNORE INTO source_items (source_id,title,url,description,published_at) VALUES (?,?,?,?,?)");
+    const save = db.transaction(rows => { let added = 0; for (const item of rows) added += insert.run(Number(id), item.title.slice(0, 500), item.url.slice(0, 2000), item.description.slice(0, 12000), item.published_at.slice(0, 200)).changes; return added; });
+    const added = save(items);
+    db.prepare("UPDATE sources SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(Number(id));
+    return { fetched: items.length, added, duplicates: items.length - added };
+  });
+\n  ipcMain.handle("sources:open-external", async (_event, rawUrl) => {
     const parsed = new URL(String(rawUrl || ""));
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only HTTP and HTTPS links can be opened.");
     await shell.openExternal(parsed.toString());
