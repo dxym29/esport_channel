@@ -26,12 +26,11 @@ function loadProjectEnv() {
 }
 loadProjectEnv();
 
-function requestGeminiJson(prompt) {
+function requestGeminiJsonWithModel(prompt, model) {
   return new Promise((resolve, reject) => {
     const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
     if (!apiKey) return reject(new Error("Gemini API key မတွေ့ပါ။ Project root ထဲက .env ဖိုင်တွင် GEMINI_API_KEY ကို ဖြည့်ပါ။"));
-    const model = String(process.env.GEMINI_MODEL || "gemini-3.8-flash").trim();
-    if (!/^[A-Za-z0-9._-]+$/.test(model)) return reject(new Error("GEMINI_MODEL value is invalid."));
+    if (!/^[A-Za-z0-9._-]+$/.test(String(model || ""))) return reject(new Error("GEMINI_MODEL value is invalid."));
     const endpoint = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
     const schema = {
       type: "OBJECT",
@@ -90,7 +89,7 @@ function requestGeminiJson(prompt) {
         try { data = JSON.parse(raw); } catch { return reject(new Error("Gemini returned an unreadable response (HTTP " + response.statusCode + ").")); }
         if (response.statusCode < 200 || response.statusCode >= 300) {
           const message = data?.error?.message || ("HTTP " + response.statusCode);
-          return reject(new Error("Gemini API error: " + String(message).slice(0, 900)));
+          return reject(new Error("Gemini API HTTP " + response.statusCode + ": " + String(message).slice(0, 900)));
         }
         const candidate = data?.candidates?.[0];
         const text = (candidate?.content?.parts || []).map(part => part.text || "").join("").trim();
@@ -104,6 +103,39 @@ function requestGeminiJson(prompt) {
     req.write(body);
     req.end();
   });
+}
+
+function geminiFallbackModels() {
+  const primary = String(process.env.GEMINI_MODEL || "gemini-3.8-flash").trim();
+  const configured = String(process.env.GEMINI_FALLBACK_MODELS || "gemini-3.6-flash,gemini-3.1-flash-lite,gemini-3.5-flash-lite")
+    .split(",").map(value => value.trim()).filter(Boolean);
+  return [...new Set([primary, ...configured])].filter(model => /^[A-Za-z0-9._-]+$/.test(model));
+}
+
+function isRetryableGeminiError(error) {
+  const message = String(error?.message || error || "");
+  if (/HTTP (?:400|401|403)\\b/i.test(message)) return false;
+  return /HTTP (?:404|408|409|429|500|502|503|504)\\b|timed out|connection failed|unreadable response|no script text|not valid JSON|socket hang up|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(message);
+}
+
+async function requestGeminiJson(prompt) {
+  const models = geminiFallbackModels();
+  if (!models.length) throw new Error("No valid Gemini models are configured.");
+  const failures = [];
+  for (let index = 0; index < models.length; index++) {
+    const model = models[index];
+    try {
+      const result = await requestGeminiJsonWithModel(prompt, model);
+      return { ...result, _model_used: model, _fallback_attempts: index };
+    } catch (error) {
+      failures.push(model + ": " + String(error.message || error));
+      if (!isRetryableGeminiError(error) || index === models.length - 1) {
+        throw new Error("Gemini model chain stopped at " + model + ". " + String(error.message || error) +
+          (failures.length > 1 ? "\\nFallback history: " + failures.slice(0, -1).join(" | ") : ""));
+      }
+    }
+  }
+  throw new Error("All configured Gemini models failed: " + failures.join(" | "));
 }
 
 
@@ -583,7 +615,8 @@ app.whenReady().then(() => {
       ...db.prepare("SELECT * FROM project_scripts WHERE project_id=?").get(projectId),
       generated_story_count:generatedStories.length,
       omitted_story_count:Math.max(0,stories.length-generatedStories.length),
-      model:String(process.env.GEMINI_MODEL || "gemini-3.8-flash")
+      model:String(generated._model_used || process.env.GEMINI_MODEL || "gemini-3.8-flash"),
+      fallback_attempts:Number(generated._fallback_attempts || 0)
     };
   });
   ipcMain.handle("projects:subtitles:generate", (_event, payload) => {
