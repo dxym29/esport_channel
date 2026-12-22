@@ -205,6 +205,7 @@ export default function App() {
       if (result.canceled) setNarrationMessage("Audio export ကို ပယ်ဖျက်လိုက်ပါတယ်။");
       else {
         setNarrationPath(result.audio_path || "");
+        setRenderPath("");
         if (result.subtitle_srt) {
           setSubtitleSrt(result.subtitle_srt);
           setSubtitleMessage("WAV အပိုင်းတစ်ခုချင်းစီရဲ့ တကယ့်ကြာချိန်ကို အခြေခံပြီး SRT " + Number(result.subtitle_cue_count || 0) + " ခု အလိုအလျောက်ချိန်ညှိပြီးပါပြီ။ အပိုင်းအတွင်း စာကြောင်းချိန်က ခန့်မှန်းဖြစ်သဖြင့် နားထောင်စစ်ဆေးပါ။");
@@ -227,6 +228,7 @@ export default function App() {
       const result = await window.studio.addProjectVisuals(selectedProject.id);
       if (!result.canceled) {
         setProjectVisuals(result.visuals || []);
+        if (Number(result.added || 0)) setRenderPath("");
         setVisualMessage("Project ထဲကို visual image " + Number(result.added || 0) + " ပုံ ထည့်ပြီးပါပြီ။");
       }
     } catch (err) { setVisualMessage(err.message || "Could not import visuals."); }
@@ -235,7 +237,7 @@ export default function App() {
   async function removeProjectVisual(visualId) {
     if (!selectedProject) return;
     setVisualBusy(true); setVisualMessage("");
-    try { setProjectVisuals(await window.studio.removeProjectVisual({projectId:selectedProject.id,visualId})); }
+    try { setProjectVisuals(await window.studio.removeProjectVisual({projectId:selectedProject.id,visualId})); setRenderPath(""); }
     catch (err) { setVisualMessage(err.message || "Could not remove visual."); }
     finally { setVisualBusy(false); }
   }
@@ -264,6 +266,7 @@ export default function App() {
     try {
       const result = await window.studio.saveProjectSubtitles({ projectId:selectedProject.id,subtitleSrt });
       setSubtitleSrt(result.subtitle_srt || "");
+      setRenderPath("");
       setSubtitleMessage("Subtitle ပြင်ဆင်ချက်တွေကို project ထဲ သိမ်းပြီးပါပြီ။");
     } catch (err) { setSubtitleMessage(err.message || "Could not save subtitles."); }
     finally { setScriptBusy(false); }
