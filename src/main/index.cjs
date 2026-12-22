@@ -715,7 +715,7 @@ async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId
   const order=Number(db.prepare("SELECT COALESCE(MAX(sort_order),0) AS n FROM project_visuals WHERE project_id=?").get(projectId).n)+1;
   const result=db.prepare("INSERT INTO project_visuals(project_id,file_path,original_name,sort_order,media_type,start_seconds,duration_seconds,story_candidate_id,transition_type) VALUES(?,?,?,?,?,?,?,?,?)")
     .run(projectId,finalPath,finalName,order,"video",0,Math.round(length*1000)/1000,storyCandidateId,"fade");
-  db.prepare("INSERT INTO project_media_attributions(visual_id,project_id,source_title,source_channel,source_url,license,license_url,start_seconds,end_seconds) VALUES(?,?,?,?,?,'Creative Commons Attribution 4.0','https://creativecommons.org/licenses/by/4.0/',?,?)")
+  db.prepare("INSERT INTO project_media_attributions(visual_id,project_id,source_title,source_channel,source_url,license,license_url,start_seconds,end_seconds) VALUES(?,?,?,?,?,'Creative Commons Attribution 3.0 Unported','https://creativecommons.org/licenses/by/3.0/',?,?)")
     .run(Number(result.lastInsertRowid),projectId,String(item.title||"CS2 video").slice(0,300),String(item.channel_title||"").slice(0,200),item.url,start,end);
   db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(projectId);
   return {reused:false,visual:db.prepare("SELECT * FROM project_visuals WHERE id=?").get(Number(result.lastInsertRowid))};
@@ -846,8 +846,8 @@ function initializeDatabase() {
       source_title TEXT NOT NULL DEFAULT '',
       source_channel TEXT NOT NULL DEFAULT '',
       source_url TEXT NOT NULL,
-      license TEXT NOT NULL DEFAULT 'Creative Commons Attribution 4.0',
-      license_url TEXT NOT NULL DEFAULT 'https://creativecommons.org/licenses/by/4.0/',
+      license TEXT NOT NULL DEFAULT 'Creative Commons Attribution 3.0 Unported',
+      license_url TEXT NOT NULL DEFAULT 'https://creativecommons.org/licenses/by/3.0/',
       start_seconds REAL NOT NULL DEFAULT 0,
       end_seconds REAL NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1112,7 +1112,7 @@ app.whenReady().then(() => {
     if (!sessionUrl) {
       const tags = (() => { try { const value=JSON.parse(metadata.tags_json||"[]"); return Array.isArray(value)?value.slice(0,30):[]; } catch { return []; } })();
       const attributions=db.prepare("SELECT DISTINCT a.source_title,a.source_channel,a.source_url,a.license_url FROM project_media_attributions a JOIN project_visuals v ON v.id=a.visual_id WHERE a.project_id=? ORDER BY a.source_channel,a.source_title").all(id);
-      const attributionBlock=attributions.length?"\n\nVIDEO CLIP ATTRIBUTION (Creative Commons BY 4.0)\n"+attributions.map((item,index)=>(index+1)+". "+item.source_title+" — "+item.source_channel+"\nSource: "+item.source_url+"\nLicense: "+item.license_url).join("\n\n"):"";
+      const attributionBlock=attributions.length?"\n\nVIDEO CLIP ATTRIBUTION (Creative Commons BY 3.0)\n"+attributions.map((item,index)=>(index+1)+". "+item.source_title+" — "+item.source_channel+"\nSource: "+item.source_url+"\nLicense: "+item.license_url+"\nChanges: trimmed and edited for this recap.").join("\n\n"):"";
       const baseDescription=String(metadata.description||"");
       const description=(attributionBlock?baseDescription.slice(0,Math.max(0,5000-attributionBlock.length))+attributionBlock:baseDescription).slice(0,5000);
       const payload = JSON.stringify({ snippet:{title:String(metadata.video_title).slice(0,100),description,tags}, status:{privacyStatus:privacy} });
