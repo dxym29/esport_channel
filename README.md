@@ -76,6 +76,22 @@ Optional `.env` settings:
 
 Actual speed and pronunciation depend on the PC and text; listen to the generated WAV and correct names/numbers before video production. The model's pronunciation/prosody can vary, especially with mixed Burmese/English text. Preserve the model's Apache-2.0 LICENSE and NOTICE if redistributing its weights or derivatives.
 
+## Local FFmpeg video rendering
+
+The project workspace can import still images that you own or are licensed to use, copy them into the local project media folder, and assemble a 1080p / 30 fps MP4 from those images, the generated Nara WAV narration, and the project's Myanmar SRT subtitles. Still images are shown for equal portions of the narration duration. The renderer uses CPU-based H.264 (libx264) and AAC encoding; it does not download or reuse third-party footage automatically.
+
+### Windows setup
+
+1. Install a full FFmpeg build that includes the subtitles (libass) filter and libx264 encoder.
+2. Add the folder containing ffmpeg.exe to the Windows PATH, then close and reopen Command Prompt before starting the app.
+3. Alternatively, set FFMPEG_PATH in the repository-root .env to the full path of ffmpeg.exe, for example:
+   ```dotenv
+   FFMPEG_PATH=C:\\ffmpeg\\bin\\ffmpeg.exe
+   ```
+4. Restart npm run start. In a project, import owned/licensed still images, confirm the narration WAV and SRT, then click Render MP4. The output location is selected in the save dialog and can be reopened from the project workspace.
+
+The first renderer is intentionally a slideshow assembly stage: it does not yet place match clips, parse CS2 demos, animate graphics, create Shorts, or provide word-level subtitle alignment. Rendering may take substantial time on a CPU-only PC. Check the complete MP4, subtitle readability, image rights, audio, and factual accuracy manually before publishing.
+
 ## Current foundation
 
 - Electron main process with isolated renderer and preload bridge
@@ -90,6 +106,8 @@ Actual speed and pronunciation depend on the PC and text; listen to the generate
 - Gemini-powered Myanmar recap script generation from cleaned full-article/RSS evidence; requests structured JSON, filters stories without usable source text, keeps reported claims attributed, and saves editable narration plus linked source references in local SQLite. AI output is still an unverified draft and requires human fact-check/QC
 - Myanmar SRT subtitle draft generated from the edited script; after Nara narration, cue timing is anchored to each synthesized WAV segment's measured duration, with proportional timing estimated inside each segment. SRT remains editable in the project workspace and exportable as UTF-8 .srt; listen through and manually correct cue boundaries before publishing
 - Local Myanmar narration generation through Nara Mini v1 CPU/ONNX with four selectable voices; long scripts are chunked and merged into WAV, saved per project, and opened for human listening QC. Requires one-time local model/dependency setup
+- Project visual library for user-imported still images (copied into local project storage), with removal controls and persisted ordering
+- CPU-based FFmpeg 1080p/30fps MP4 slideshow rendering using project narration WAV and Myanmar SRT subtitles burned in; saves output path to the project and supports reopening the rendered file
 - Automatic RSS collection on app startup and at a configurable interval (default: 15 minutes); runs while the desktop app is open
 - Collection run history and per-source error logging
 - Dashboard shell for the planned analysis, narration, rendering, and review workflow
@@ -104,4 +122,4 @@ The database is not stored in the repository folder.
 
 ## Important
 
-The current dashboard is a foundation, not a completed automated video pipeline. The current automation foundation collects active RSS / Atom sources, groups duplicate URLs across sources, and applies a lightweight local keyword-based CS2 relevance/category/priority triage. This triage is a heuristic only; it does not verify facts or replace editorial review. CS2 demo parsing, full independent-source validation and fact checks, AI story selection, final editorial verification, fine-grained word-level forced alignment, FFmpeg rendering, the human QC queue, and YouTube publishing remain separate implementation stages. Current subtitle timing uses real WAV segment durations but estimates cue boundaries within each segment; manual listening QC is required. Publishing must remain approval-gated. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented yet.
+The current dashboard is a foundation, not a completed automated video pipeline. The current automation foundation collects active RSS / Atom sources, groups duplicate URLs across sources, and applies a lightweight local keyword-based CS2 relevance/category/priority triage. This triage is a heuristic only; it does not verify facts or replace editorial review. CS2 demo parsing, full independent-source validation and fact checks, AI story selection, final editorial verification, fine-grained word-level forced alignment, match-footage timelines, CS2 demo parsing, Shorts rendering, the human QC queue, and YouTube publishing remain separate implementation stages. The first FFmpeg still-image slideshow renderer is implemented but requires a local FFmpeg build with libass subtitles and libx264. Current subtitle timing uses real WAV segment durations but estimates cue boundaries within each segment; manual listening QC is required. Publishing must remain approval-gated. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented yet.
