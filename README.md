@@ -33,28 +33,48 @@ The Gemini API call is made directly from the Electron main process over HTTPS. 
 
 The project workspace includes an offline CPU narration stage using [Nara Mini v1](https://huggingface.co/YeeNyunn/nara-mini-v1), an Apache-2.0 Burmese/English TTS model with four preset voices (Shoon, Thazin, Ko Banyar, Htet Myat). Audio is generated locally as 24 kHz mono WAV; no narration text is sent to a cloud TTS API. First-time setup downloads the model and Python dependencies once.
 
-1. Install Python 3.10 or newer. The app calls `python` by default; set `NARA_PYTHON` in `.env` to the full path of another Python executable if needed.
-2. Install the Hugging Face CLI:
-   ```powershell
-   python -m pip install -U huggingface_hub
+### Windows setup (Command Prompt)
+
+Nara's pinned `misaki==0.9.4` dependency does not support Python 3.14. Keep your existing Python installation unchanged and use Python 3.11 specifically for Nara.
+
+1. Install Python 3.11 if it is not already installed. Check with:
+   ```cmd
+   py -3.11 --version
    ```
-3. Download Nara Mini v1 into the app's local model directory:
-   ```powershell
-   $model = "$env:APPDATA\cs2-recap-studio\models\nara-mini-v1"
-   hf download YeeNyunn/nara-mini-v1 --local-dir $model --include "onnx/**" "frontend/**" "synthesize.py" "requirements.txt" "config.json" "LICENSE" "NOTICE"
+2. Install the Hugging Face download CLI and define the model directory:
+   ```cmd
+   py -3.11 -m pip install -U huggingface_hub
+   set "MODEL=%APPDATA%\cs2-recap-studio\models\nara-mini-v1"
    ```
-4. Install its inference dependencies:
-   ```powershell
-   python -m pip install -r "$env:APPDATA\cs2-recap-studio\models\nara-mini-v1\requirements.txt"
+3. Download the model files. If `hf` is not on PATH, use the Scripts path shown here (adjust the Python folder if your installation differs):
+   ```cmd
+   "%APPDATA%\Python\Python311\Scripts\hf.exe" download YeeNyunn/nara-mini-v1 --local-dir "%MODEL%" --include "onnx/**" "frontend/**" "synthesize.py" "requirements.txt" "config.json" "LICENSE" "NOTICE"
    ```
-5. In the app, open a project with a saved Myanmar script, select a voice, and click **Generate WAV narration**. Choose an output file when prompted; use **Play / Open WAV** to listen in the Windows default audio player.
+   If Python 3.11 was installed for all users rather than the current user, locate `hf.exe` with `py -3.11 -c "import sys; print(sys.executable)"` and use the matching Python `Scripts\hf.exe`.
+4. Install inference dependencies with the same Python 3.11 interpreter:
+   ```cmd
+   py -3.11 -m pip install -r "%MODEL%\requirements.txt"
+   ```
+5. Optional standalone smoke test:
+   ```cmd
+   py -3.11 "%MODEL%\synthesize.py" --voice shoon --text "မင်္ဂလာပါ။ ဒါက အသံစမ်းသပ်မှုပါ။" --output "%TEMP%\nara-test.wav" --threads 4
+   dir "%TEMP%\nara-test.wav"
+   ```
+6. In the repository-root `.env`, set the Python 3.11 executable and model directory. Example for a per-user Python 3.11 installation:
+   ```dotenv
+   NARA_PYTHON=C:\Users\YOUR_USER\AppData\Local\Programs\Python\Python311\python.exe
+   NARA_MODEL_DIR=
+   NARA_CPU_THREADS=4
+   ```
+   Replace `YOUR_USER` with the Windows account folder name. Leaving `NARA_MODEL_DIR` blank uses the app's default `%APPDATA%\cs2-recap-studio\models\nara-mini-v1` directory.
+7. Restart `npm run start`, open a project with a saved Myanmar script, select a voice, and click **Generate WAV narration**. Choose an output file when prompted; use **Play / Open WAV** to listen in the Windows default audio player.
 
 Optional `.env` settings:
-- `NARA_PYTHON`: Python executable (default: `python`).
+- `NARA_PYTHON`: Python executable (default: `python`; use the full Python 3.11 path on systems where Python 3.14 is the default).
 - `NARA_MODEL_DIR`: model directory (default: `%APPDATA%/cs2-recap-studio/models/nara-mini-v1`).
 - `NARA_CPU_THREADS`: CPU threads (default: 4; capped at 4 to avoid overwhelming the i5-8265U).
 
-If Python 3.14 cannot install one of the model's dependencies, install Python 3.12 and set `NARA_PYTHON` to its full executable path, then install the requirements with that same interpreter. Actual speed and pronunciation depend on the PC and text; listen to the generated WAV and correct names/numbers before video production. The model's pronunciation/prosody can vary, especially with mixed Burmese/English text. Preserve the model's Apache-2.0 LICENSE and NOTICE if redistributing its weights or derivatives.
+Actual speed and pronunciation depend on the PC and text; listen to the generated WAV and correct names/numbers before video production. The model's pronunciation/prosody can vary, especially with mixed Burmese/English text. Preserve the model's Apache-2.0 LICENSE and NOTICE if redistributing its weights or derivatives.
 
 ## Current foundation
 
