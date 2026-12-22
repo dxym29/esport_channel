@@ -8,6 +8,7 @@ const Database = require("better-sqlite3");
 
 let mainWindow;
 let db;
+const projectEnvKeys = new Set();
 
 function loadProjectEnv() {
   const envPath = path.join(app.getAppPath(), ".env");
@@ -15,10 +16,14 @@ function loadProjectEnv() {
     const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
     for (const line of lines) {
       const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-      if (!match || match[1].startsWith("#") || process.env[match[1]]) continue;
+      if (!match || match[1].startsWith("#")) continue;
       let value = match[2];
       if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-      process.env[match[1]] = value.replace(/\\n/g, "\n");
+      // Project-local Gemini settings override stale Windows environment values.
+      if (match[1].startsWith("GEMINI_") || !process.env[match[1]]) {
+        process.env[match[1]] = value.replace(/\\n/g, "\n");
+        projectEnvKeys.add(match[1]);
+      }
     }
   } catch (error) {
     if (error.code !== "ENOENT") console.error("Could not read local .env file:", error.message);
@@ -478,7 +483,15 @@ function createWindow() {
 
 app.whenReady().then(() => {
   initializeDatabase();
-  ipcMain.handle("app:get-status", () => ({ appName: "CS2 Recap Studio", database: "ready", mode: "development", geminiConfigured: Boolean(String(process.env.GEMINI_API_KEY || "").trim()), geminiModel: String(process.env.GEMINI_MODEL || "gemini-3.8-flash") }));
+  ipcMain.handle("app:get-status", () => ({
+    appName: "CS2 Recap Studio",
+    database: "ready",
+    mode: "development",
+    geminiConfigured: Boolean(String(process.env.GEMINI_API_KEY || "").trim()),
+    geminiModel: String(process.env.GEMINI_MODEL || "gemini-3.8-flash"),
+    geminiKeySource: projectEnvKeys.has("GEMINI_API_KEY") ? ".env (project root)" : "Windows/process environment",
+    geminiFallbackModels: geminiFallbackModels().slice(1)
+  }));
   ipcMain.handle("projects:list", () => db.prepare("SELECT * FROM projects ORDER BY updated_at DESC, id DESC").all());
   ipcMain.handle("projects:get", (_event, id) => db.prepare("SELECT * FROM projects WHERE id=?").get(Number(id)) || null);
   ipcMain.handle("projects:create", (_event, title) => {
