@@ -962,6 +962,7 @@ app.whenReady().then(() => {
       insert.run(id, target, path.basename(sourcePath), existing + added + 1);
       added++;
     }
+    if (added) db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(id);
     return { canceled: false, added, visuals: db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id) };
   });
   ipcMain.handle("projects:visuals:remove", (_event, payload) => {
