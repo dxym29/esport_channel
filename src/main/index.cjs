@@ -588,6 +588,7 @@ function initializeDatabase() {
       audio_path TEXT NOT NULL DEFAULT '',
       audio_voice TEXT NOT NULL DEFAULT '',
       audio_generated_at TEXT,
+      video_path TEXT NOT NULL DEFAULT '',
       sources_json TEXT NOT NULL DEFAULT '[]',
       generated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -613,6 +614,7 @@ function initializeDatabase() {
   if (!scriptColumns.has("audio_path")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_path TEXT NOT NULL DEFAULT ''");
   if (!scriptColumns.has("audio_voice")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_voice TEXT NOT NULL DEFAULT ''");
   if (!scriptColumns.has("audio_generated_at")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_generated_at TEXT");
+  if (!scriptColumns.has("video_path")) db.exec("ALTER TABLE project_scripts ADD COLUMN video_path TEXT NOT NULL DEFAULT ''");
   const sourceItemColumns = new Set(db.prepare("PRAGMA table_info(source_items)").all().map(column => column.name));
   const sourceItemMigrations = [
     ["article_text", "TEXT NOT NULL DEFAULT ''"],
@@ -795,7 +797,7 @@ app.whenReady().then(() => {
     if (script.length > 100000) throw new Error("Generated script is too long to save safely.");
     db.prepare("INSERT INTO project_scripts (project_id,script_text,sources_json,generated_at,updated_at) " +
       "VALUES (?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(project_id) DO UPDATE SET " +
-      "script_text=excluded.script_text,sources_json=excluded.sources_json,audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP"
+      "script_text=excluded.script_text,sources_json=excluded.sources_json,audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,video_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.video_path END,generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP"
     ).run(projectId,script,JSON.stringify(allSources));
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
     return {
@@ -877,7 +879,7 @@ app.whenReady().then(() => {
       try { fs.rmSync(tempDir,{recursive:true,force:true}); } catch {}
     }
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,subtitle_srt,audio_path,audio_voice,audio_generated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)
-      ON CONFLICT(project_id) DO UPDATE SET script_text=excluded.script_text,subtitle_srt=excluded.subtitle_srt,audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,sourceScriptText,subtitleSrt,outputPath,voice);
+      ON CONFLICT(project_id) DO UPDATE SET script_text=excluded.script_text,subtitle_srt=excluded.subtitle_srt,audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,video_path='',audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,sourceScriptText,subtitleSrt,outputPath,voice);
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
     return {canceled:false,audio_path:outputPath,audio_voice:voice,subtitle_srt:subtitleSrt,subtitle_cue_count:subtitleSrt.split(/\n\n/).length};
   });
@@ -898,7 +900,7 @@ app.whenReady().then(() => {
     const subtitleSrt = buildEstimatedSrt(scriptText);
     if (!subtitleSrt) throw new Error("No narration lines were found in the script.");
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,subtitle_srt) VALUES (?,?,?)
-      ON CONFLICT(project_id) DO UPDATE SET audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,script_text=excluded.script_text,subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
+      ON CONFLICT(project_id) DO UPDATE SET audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,video_path=CASE WHEN project_scripts.script_text<>excluded.script_text OR project_scripts.subtitle_srt<>excluded.subtitle_srt THEN '' ELSE project_scripts.video_path END,script_text=excluded.script_text,subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
       .run(projectId,scriptText,subtitleSrt);
     return { subtitle_srt:subtitleSrt, cue_count:subtitleSrt.split(/\n\n/).length };
   });
@@ -910,7 +912,7 @@ app.whenReady().then(() => {
     if (!subtitleSrt.trim()) throw new Error("Subtitle text cannot be empty.");
     if (subtitleSrt.length > 500000) throw new Error("Subtitle file is too large.");
     db.prepare(`INSERT INTO project_scripts (project_id,subtitle_srt) VALUES (?,?)
-      ON CONFLICT(project_id) DO UPDATE SET subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
+      ON CONFLICT(project_id) DO UPDATE SET video_path=CASE WHEN project_scripts.subtitle_srt<>excluded.subtitle_srt THEN '' ELSE project_scripts.video_path END,subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
       .run(projectId,subtitleSrt);
     return { subtitle_srt:subtitleSrt };
   });
@@ -971,6 +973,7 @@ app.whenReady().then(() => {
     const resolved = path.resolve(row.file_path);
     if (resolved.startsWith(ownedDir) && fs.existsSync(resolved)) fs.unlinkSync(resolved);
     db.prepare("DELETE FROM project_visuals WHERE id=? AND project_id=?").run(visualId, projectId);
+    db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(projectId);
     return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
   });
   ipcMain.handle("projects:video:render", async (_event, payload) => {
@@ -1017,7 +1020,7 @@ app.whenReady().then(() => {
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", outputPath);
       await runChildProcess(ffmpeg, args, { cwd: tempDir, timeoutMs: 4 * 60 * 60 * 1000 });
       if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("FFmpeg did not produce a valid MP4 file.");
-      db.prepare("UPDATE project_scripts SET subtitle_srt=?,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(subtitleSrt, projectId);
+      db.prepare("UPDATE project_scripts SET subtitle_srt=?,video_path=?,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(subtitleSrt, outputPath, projectId);
       return { canceled: false, output_path: outputPath, duration_seconds: duration, visual_count: visuals.length };
     } finally { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
   });
@@ -1036,7 +1039,7 @@ app.whenReady().then(() => {
     if (!script) throw new Error("Script cannot be empty.");
     if (script.length > 100000) throw new Error("Script is too long (maximum 100,000 characters).");
     db.prepare(`INSERT INTO project_scripts (project_id,script_text) VALUES (?,?)
-      ON CONFLICT(project_id) DO UPDATE SET audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,script_text=excluded.script_text,updated_at=CURRENT_TIMESTAMP`).run(projectId,script);
+      ON CONFLICT(project_id) DO UPDATE SET audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,video_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.video_path END,script_text=excluded.script_text,updated_at=CURRENT_TIMESTAMP`).run(projectId,script);
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
     return db.prepare("SELECT * FROM project_scripts WHERE project_id=?").get(projectId);
   });
