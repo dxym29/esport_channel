@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const zlib = require("node:zlib");
+const { spawn } = require("node:child_process");
 const Database = require("better-sqlite3");
 
 let mainWindow;
@@ -426,6 +427,9 @@ function initializeDatabase() {
       project_id INTEGER PRIMARY KEY,
       script_text TEXT NOT NULL DEFAULT '',
       subtitle_srt TEXT NOT NULL DEFAULT '',
+      audio_path TEXT NOT NULL DEFAULT '',
+      audio_voice TEXT NOT NULL DEFAULT '',
+      audio_generated_at TEXT,
       sources_json TEXT NOT NULL DEFAULT '[]',
       generated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -439,6 +443,9 @@ function initializeDatabase() {
   `);
   const scriptColumns = new Set(db.prepare("PRAGMA table_info(project_scripts)").all().map(column => column.name));
   if (!scriptColumns.has("subtitle_srt")) db.exec("ALTER TABLE project_scripts ADD COLUMN subtitle_srt TEXT NOT NULL DEFAULT ''");
+  if (!scriptColumns.has("audio_path")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_path TEXT NOT NULL DEFAULT ''");
+  if (!scriptColumns.has("audio_voice")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_voice TEXT NOT NULL DEFAULT ''");
+  if (!scriptColumns.has("audio_generated_at")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_generated_at TEXT");
   const sourceItemColumns = new Set(db.prepare("PRAGMA table_info(source_items)").all().map(column => column.name));
   const sourceItemMigrations = [
     ["article_text", "TEXT NOT NULL DEFAULT ''"],
@@ -631,6 +638,51 @@ app.whenReady().then(() => {
       model:String(generated._model_used || process.env.GEMINI_MODEL || "gemini-3.8-flash"),
       fallback_attempts:Number(generated._fallback_attempts || 0)
     };
+  });
+  ipcMain.handle("projects:audio:generate", async (_event, payload) => {
+    const projectId = Number(payload?.projectId);
+    const scriptText = String(payload?.scriptText || "").trim();
+    const voice = String(payload?.voice || "shoon");
+    if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
+    const project = db.prepare("SELECT title FROM projects WHERE id=?").get(projectId);
+    if (!project) throw new Error("Project not found.");
+    if (!scriptText) throw new Error("Save or generate a Myanmar recap script before generating narration.");
+    if (scriptText.length > 100000) throw new Error("Narration script is too long.");
+    if (!["shoon","thazin","ko-banyar","htet-myat"].includes(voice)) throw new Error("Invalid Nara voice.");
+    const modelDir = path.resolve(process.env.NARA_MODEL_DIR || path.join(app.getPath("userData"),"models","nara-mini-v1"));
+    const synthScript = path.join(modelDir,"synthesize.py");
+    if (!fs.existsSync(synthScript)) throw new Error("Nara Mini model files not found. Download YeeNyunn/nara-mini-v1 into: " + modelDir + " (see README Myanmar TTS setup).");
+    const python = String(process.env.NARA_PYTHON || "python");
+    const safeName = String(project.title || "CS2-Recap").replace(/[<>:"/\\|?*]+/g,"-").slice(0,80);
+    const save = await dialog.showSaveDialog(mainWindow,{title:"Save Myanmar narration audio",defaultPath:safeName+"-"+voice+".wav",filters:[{name:"WAV audio",extensions:["wav"]}]});
+    if (save.canceled || !save.filePath) return {canceled:true};
+    const outputPath = path.resolve(save.filePath);
+    await new Promise((resolve,reject) => {
+      const child = spawn(python,[synthScript,"--voice",voice,"--text",scriptText,"--output",outputPath,"--threads",String(Math.max(1,Math.min(4,Number(process.env.NARA_CPU_THREADS)||4)))],{cwd:modelDir,windowsHide:true});
+      let stderr="",stdout="",settled=false;
+      const timer=setTimeout(()=>{child.kill();finish(new Error("Nara TTS timed out after 60 minutes."));},60*60*1000);
+      function finish(error){if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve();}
+      child.stdout.on("data",chunk=>{stdout=(stdout+chunk.toString()).slice(-4000);});
+      child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-6000);});
+      child.on("error",error=>finish(new Error("Could not start Python ("+python+"): "+error.message)));
+      child.on("close",code=>{
+        if(code!==0) return finish(new Error("Nara TTS failed (exit "+code+"). "+(stderr||stdout||"No diagnostic output.")+"\nCheck Python dependencies in the Nara model folder."));
+        if(!fs.existsSync(outputPath)||fs.statSync(outputPath).size<1000) return finish(new Error("Nara TTS finished without producing a valid WAV file."));
+        finish();
+      });
+    });
+    db.prepare(`INSERT INTO project_scripts (project_id,script_text,audio_path,audio_voice,audio_generated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)
+      ON CONFLICT(project_id) DO UPDATE SET audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,scriptText,outputPath,voice);
+    db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
+    return {canceled:false,audio_path:outputPath,audio_voice:voice};
+  });
+  ipcMain.handle("projects:audio:open", async (_event, payload) => {
+    const projectId=Number(payload?.projectId);
+    const row=db.prepare("SELECT audio_path FROM project_scripts WHERE project_id=?").get(projectId);
+    if(!row?.audio_path || !fs.existsSync(row.audio_path)) throw new Error("Generated narration audio file not found.");
+    const error=await shell.openPath(row.audio_path);
+    if(error) throw new Error(error);
+    return {opened:true};
   });
   ipcMain.handle("projects:subtitles:generate", (_event, payload) => {
     const projectId = Number(payload?.projectId);
