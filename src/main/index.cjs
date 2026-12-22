@@ -685,8 +685,8 @@ async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId
   const videoDir=path.join(app.getPath("userData"),"media","project-"+projectId,"visuals");
   fs.mkdirSync(videoDir,{recursive:true});
   const base="MOMENT-"+item.video_id+"-"+Math.round(start*10)+"-"+Math.round(end*10);
-  const existing=db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND original_name=? LIMIT 1").get(projectId,base+".mp4");
-  if(existing&&fs.existsSync(existing.file_path))return {reused:true,visual:existing};
+  const existing=db.prepare("SELECT * FROM project_visuals WHERE project_id=?").all(projectId).find(row=>String(row.original_name||"").startsWith(base+".")&&fs.existsSync(row.file_path));
+  if(existing)return {reused:true,visual:existing};
   const outputTemplate=path.join(videoDir,base+".%(ext)s");
   const args=[
     "--no-warnings","--no-progress","--newline","--no-playlist",
@@ -1679,6 +1679,7 @@ app.whenReady().then(() => {
             console.warn("Could not download CS2 moment clip",job.item.video_id,error.message);
           }
         }
+        emitMomentProgress(id,{status:"download_complete",message:"Moment video clip download ပြီးပါပြီ။"});
       }catch(error){
         clipDownloadFailed+=clipJobs.length;
         for(const job of clipJobs)job.item.clip_download_error=String(error.message||error).slice(0,700);
