@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const Database = require("better-sqlite3");
@@ -64,6 +64,12 @@ app.whenReady().then(() => {
     return db.prepare("SELECT * FROM projects WHERE id = ?").get(result.lastInsertRowid);
   });
   ipcMain.handle("sources:list", () => db.prepare("SELECT * FROM sources ORDER BY updated_at DESC, id DESC").all());
+  ipcMain.handle("sources:open-external", async (_event, rawUrl) => {
+    const parsed = new URL(String(rawUrl || ""));
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only HTTP and HTTPS links can be opened.");
+    await shell.openExternal(parsed.toString());
+    return { opened: true };
+  });
   ipcMain.handle("sources:save", (_event, source) => {
     const name = String(source?.name || "").trim();
     const sourceType = String(source?.source_type || "News").trim();
