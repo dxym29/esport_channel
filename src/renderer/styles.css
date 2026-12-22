@@ -245,3 +245,14 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .narration-panel .script-actions select{min-width:115px;background:#0d131b;border:1px solid #35404d;border-radius:6px;padding:7px;color:#dce4ed;font-size:10px}
 .narration-path{display:block;overflow-wrap:anywhere;color:#9eabba;font-size:9px}
 .narration-note{margin:0;color:#aeb8c5;font-size:9px;line-height:1.6}
+
+
+/* Local still-image slideshow and FFmpeg render */
+.video-render-panel{display:grid;gap:10px;margin-top:14px;padding:13px;border:1px solid #35404d;border-radius:7px;background:#111821}
+.video-visual-list{display:grid;gap:6px}
+.video-visual-item{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid #293340;border-radius:5px;background:#0d141d;min-width:0}
+.video-visual-item>span{font:600 10px 'Space Grotesk';color:#dba45d}
+.video-visual-item>b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;color:#dce4ed}
+.video-visual-item button{flex-shrink:0}
+.render-output{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.render-output .narration-path{flex:1;min-width:180px}
