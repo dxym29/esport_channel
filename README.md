@@ -27,7 +27,7 @@ npm run start
 - Persistent RSS / Atom source library with duplicate-safe local collection
 - Cross-source story inbox with canonical URL deduplication
 - Local CS2 relevance triage, story category, priority score, confidence, and review filters
-- Cross-source evidence triage using linked article URLs, cautious score-candidate extraction, and disagreement flags; it does not certify facts
+- Cross-source evidence triage with bounded full-article retrieval (up to 8 article pages per manual research run), readable-text extraction, cautious score-candidate extraction, and disagreement flags; it does not certify facts
 - Automatic RSS collection on app startup and at a configurable interval (default: 15 minutes); runs while the desktop app is open
 - Collection run history and per-source error logging
 - Dashboard shell for the planned analysis, narration, rendering, and review workflow
