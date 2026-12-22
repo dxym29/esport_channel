@@ -94,7 +94,7 @@ The project workspace can import still images and video clips that you own or ar
    ```
 4. Restart npm run start. In a project, import owned/licensed still images and match clips, arrange the timeline with the up/down controls, confirm the narration WAV and SRT, then click Render MP4. The output location is selected in the save dialog and can be reopened from the project workspace.
 
-The renderer now supports a basic ordered mixed-media timeline of still images and user-imported video clips. Per-item video source in-points and scene durations are supported. End points are derived from source start plus scene duration. Transitions, CS2 demo parsing, motion graphics, Shorts, and word-level subtitle alignment are not implemented yet. Rendering may take substantial time on a CPU-only PC. Check the complete MP4, subtitle readability, image rights, audio, and factual accuracy manually before publishing.
+The renderer supports an ordered mixed-media timeline of still images and user-imported video clips. Per-item video source in-points and scene durations are supported. Each scene can be assigned to one of the project's selected stories for editorial traceability; this association is saved locally and does not claim automatic footage verification. Choose Cut or Fade through black per scene; Fade dims the outgoing scene and fades in the incoming scene without changing the narration-aligned timeline length. CS2 demo parsing, motion graphics, Shorts, and word-level subtitle alignment are not implemented yet. Rendering may take substantial time on a CPU-only PC. Check the complete MP4, subtitle readability, image rights, audio, and factual accuracy manually before publishing.
 
 ## Current foundation
 
