@@ -271,12 +271,9 @@ app.whenReady().then(() => {
       for (const item of items) {
         const urls = [...new Set(String(item.source_urls || "").split(",").filter(Boolean))];
         const domains = [...new Set(urls.map(raw => { try { return new URL(raw).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean))];
-        const evidence = [item.title,item.description,item.evidence_titles,item.evidence_descriptions].filter(Boolean).join(" ");
-        const scores = [...new Set((evidence.match(/\b[0-9]{1,2}\s*[-:–]\s*[0-9]{1,2}\b/g) || []).map(value => value.replace(/\s+/g,"").replace(":", "-").replace("–","-")))];
         let state = "single_source";
         let summary = domains.length + " distinct source domain(s) found. Claims remain unverified.";
-        if (scores.length > 1) { state = "conflict"; summary = "Conflicting score strings detected: " + scores.join(", ") + ". Human verification required."; }
-        else if (domains.length > 1) { state = "multi_source_unverified"; summary = domains.length + " distinct domains cover this story; factual agreement is not established."; }
+        if (domains.length > 1) { state = "multi_source_unverified"; summary = domains.length + " distinct feed domains are linked. This is not proof of independent reporting or factual agreement."; }
         else if (!domains.length) { state = "needs_sources"; summary = "No usable source domains were found."; }
         update.run(state,summary,item.id);
       }
