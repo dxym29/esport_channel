@@ -91,6 +91,22 @@ function requestFeedText(url, redirects = 0) {
   });
 }
 
+
+function extractArticleText(html) {
+  const source = String(html || "");
+  const titleMatch = source.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? decodeXml(titleMatch[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).slice(0, 500) : "";
+  const cleaned = source
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|svg|noscript|nav|footer|header|aside|form|iframe|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<(br|\/p|\/div|\/article|\/section|\/h[1-6]|\/li)\b[^>]*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ").replace(/&#160;/g, " ");
+  const text = decodeXml(cleaned).replace(/[ \t\r\f\v]+/g, " ").replace(/\n\s*/g, "\n")
+    .replace(/\n{3,}/g, "\n\n").trim();
+  return { title, text: text.slice(0, 16000) };
+}
+
 const CS2_RULES = [
   { category: "Match result", weight: 5, terms: ["match result", "match win", "defeated", "beat ", "swept", "2-0", "2-1", "3-0", "3-1", "map score", "playoff", "grand final", "semi-final", "quarter-final"] },
   { category: "Roster & transfers", weight: 5, terms: ["roster", "transfers", "transfer", "signed", "signing", "benched", "benching", "stand-in", "joins ", "joined ", "depart", "leaves ", "replaced"] },
@@ -155,6 +171,10 @@ function initializeDatabase() {
       url TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       published_at TEXT NOT NULL DEFAULT '',
+      article_text TEXT NOT NULL DEFAULT '',
+      article_title TEXT NOT NULL DEFAULT '',
+      article_fetched_at TEXT,
+      article_fetch_error TEXT NOT NULL DEFAULT '',
       collected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(source_id, url),
       FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE
@@ -197,6 +217,16 @@ function initializeDatabase() {
       summary_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  const sourceItemColumns = new Set(db.prepare("PRAGMA table_info(source_items)").all().map(column => column.name));
+  const sourceItemMigrations = [
+    ["article_text", "TEXT NOT NULL DEFAULT ''"],
+    ["article_title", "TEXT NOT NULL DEFAULT ''"],
+    ["article_fetched_at", "TEXT"],
+    ["article_fetch_error", "TEXT NOT NULL DEFAULT ''"]
+  ];
+  for (const [name, definition] of sourceItemMigrations) {
+    if (!sourceItemColumns.has(name)) db.exec("ALTER TABLE source_items ADD COLUMN " + name + " " + definition);
+  }
   const candidateColumns = new Set(db.prepare("PRAGMA table_info(story_candidates)").all().map(column => column.name));
   const migrations = [
     ["category", "TEXT NOT NULL DEFAULT 'Unclassified'"],
@@ -265,9 +295,28 @@ app.whenReady().then(() => {
     save(rows);
     return { analyzed: rows.length, total: db.prepare("SELECT COUNT(*) AS count FROM story_candidates").get().count };
   });
-  ipcMain.handle("stories:research", () => {
+  ipcMain.handle("stories:research", async () => {
+    const articleJobs = db.prepare("SELECT id,url FROM source_items WHERE article_text='' AND article_fetch_error='' ORDER BY id DESC LIMIT 8").all();
+    let articlesFetched = 0;
+    let articleFailures = 0;
+    const saveArticle = db.prepare("UPDATE source_items SET article_text=?,article_title=?,article_fetched_at=CURRENT_TIMESTAMP,article_fetch_error='' WHERE id=?");
+    const saveArticleError = db.prepare("UPDATE source_items SET article_fetch_error=? WHERE id=?");
+    for (const job of articleJobs) {
+      try {
+        const url = new URL(job.url);
+        if (!["http:","https:"].includes(url.protocol)) throw new Error("Unsupported article URL protocol.");
+        const html = await requestFeedText(url);
+        const extracted = extractArticleText(html);
+        if (extracted.text.length < 250) throw new Error("Page returned too little readable article text (possibly blocked or dynamically rendered).");
+        saveArticle.run(extracted.text,extracted.title,job.id);
+        articlesFetched++;
+      } catch (error) {
+        saveArticleError.run(String(error.message || error).slice(0,500),job.id);
+        articleFailures++;
+      }
+    }
     const rows = db.prepare("SELECT id,title,description FROM story_candidates WHERE relevance IN ('relevant','review') ORDER BY id").all();
-    const evidenceQuery = db.prepare("SELECT cs.source_name,si.title,si.description,si.url,si.published_at FROM story_candidate_sources cs LEFT JOIN source_items si ON si.id=cs.source_item_id WHERE cs.candidate_id=? ORDER BY cs.linked_at");
+    const evidenceQuery = db.prepare("SELECT cs.source_name,si.title,si.description,si.article_title,si.article_text,si.url,si.published_at FROM story_candidate_sources cs LEFT JOIN source_items si ON si.id=cs.source_item_id WHERE cs.candidate_id=? ORDER BY cs.linked_at");
     const update = db.prepare("UPDATE story_candidates SET research_status=?,research_summary=?,claims_json=?,researched_at=CURRENT_TIMESTAMP WHERE id=?");
     const scorePattern = /\b(\d{1,2})\s*[-:]\s*(\d{1,2})\b/g;
     const save = db.transaction(items => {
@@ -275,8 +324,10 @@ app.whenReady().then(() => {
         const evidence = evidenceQuery.all(item.id).filter(row => row.url);
         const domains = [...new Set(evidence.map(row => { try { return new URL(row.url).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } }).filter(Boolean))];
         const scoreSources = new Map();
+        let fullTextCount = 0;
         for (const row of evidence) {
-          const text = [row.title,row.description].join(" ");
+          if (row.article_text) fullTextCount++;
+          const text = [row.title,row.description,row.article_title,row.article_text].join(" ");
           if (!/(\bvs\.?\b|\bdefeated\b|\bbeats?\b|\bwon\b|\bmatch\b|\bfinal\b|\bscore\b|\bmap\b)/i.test(text)) continue;
           const matches = [...text.matchAll(scorePattern)].map(match => match[1] + "-" + match[2]);
           for (const score of new Set(matches)) {
@@ -286,20 +337,22 @@ app.whenReady().then(() => {
         }
         const claims = [...scoreSources.entries()].map(([value,sourceSet]) => ({ type:"score_candidate",value,source_count:sourceSet.size }));
         let state = domains.length > 1 ? "multi_source_unverified" : domains.length === 1 ? "single_source" : "needs_sources";
-        let summary = domains.length ? domains.length + " article domain(s) linked. Domain count alone does not prove independent reporting or factual agreement." : "No usable article URLs were found. Claims remain unverified.";
+        let summary = domains.length
+          ? domains.length + " article domain(s) linked; " + fullTextCount + " full article text(s) retrieved. Domain count does not prove independent reporting or factual agreement."
+          : "No usable article URLs were found. Claims remain unverified.";
         const supported = claims.filter(claim => claim.source_count >= 2);
         if (scoreSources.size > 1) {
           state = "multiple_score_candidates_review";
-          summary = "Several score-like strings appear in linked articles. They may be individual map scores rather than a contradiction; manual review is required.";
+          summary += " Several score-like strings appear in the source text; they may be individual map scores. Manual review is required.";
         } else if (supported.length) {
           state = "score_agreement_unverified";
-          summary = "The same score string appears in multiple article domains. It is a candidate claim only, not verified match data.";
+          summary += " The same score string appears in multiple article domains. It remains a candidate claim, not verified match data.";
         }
         update.run(state,summary,JSON.stringify(claims),item.id);
       }
     });
     save(rows);
-    return { researched: rows.length };
+    return { researched: rows.length, articlesFetched, articleFailures, articleAttempts: articleJobs.length };
   });
   ipcMain.handle("sources:items", (_event, id) => {
     return db.prepare("SELECT * FROM source_items WHERE source_id=? ORDER BY COALESCE(published_at, collected_at) DESC, id DESC LIMIT 100").all(Number(id));
