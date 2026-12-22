@@ -107,6 +107,30 @@ function extractArticleText(html) {
   return { title, text: text.slice(0, 16000) };
 }
 
+function cleanRecapSourceText(value) {
+  const noise = [
+    /^\d{1,2}:\d{2}$/,
+    /^best of \d+$/i,
+    /^\d+(?:\.\d+)?$/,
+    /^\d{1,2}\/\d{1,2}\/\d{2,4}$/,
+    /^(?:odds|betting|live odds|upcoming matches|matches|schedule)$/i,
+    /^(?:read more|more news|related news|comments?)$/i,
+    /^(?:hltv\.org|hltv)$/i
+  ];
+  const lines = String(value || "").replace(/\r/g, "").split(/\n+/)
+    .map(line => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .filter(line => !noise.some(pattern => pattern.test(line)))
+    .filter(line => !/^(?:[A-Z][a-z]+\s+)?\d{1,2}:\d{2}\s+(?:Best of|BO\d)/i.test(line))
+    .filter(line => !/^(?:[A-Z0-9 ._-]+\s+){1,2}\d+\.\d{2}$/.test(line));
+  const joined = lines.join("\n");
+  return joined
+    .replace(/\b(?:Brain|Fire Flux|NAVI Junior|LUNTIKI|Elimai|DEPO|Chaos Enforcers)\s+\d+(?:\.\d+)?\b/gi, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 const CS2_RULES = [
   { category: "Match result", weight: 5, terms: ["match result", "match win", "defeated", "beat ", "swept", "2-0", "2-1", "3-0", "3-1", "map score", "playoff", "grand final", "semi-final", "quarter-final"] },
   { category: "Roster & transfers", weight: 5, terms: ["roster", "transfers", "transfer", "signed", "signing", "benched", "benching", "stand-in", "joins ", "joined ", "depart", "leaves ", "replaced"] },
@@ -361,32 +385,37 @@ app.whenReady().then(() => {
       for (const row of evidence) sources.push({ story_id:story.id,story_title:story.title,source_name:row.source_name,url:row.url,
         fetched:Boolean(row.article_text),published_at:row.published_at || "",fetch_error:row.article_fetch_error || "" });
       const sourceNames = [...new Set(evidence.map(row => row.source_name).filter(Boolean))];
-      const usable = evidence.find(row => row.article_text) || evidence.find(row => row.description);
-      const context = String(usable?.article_text || story.description || usable?.description || "").trim().slice(0,900);
-      const note = story.research_status === "score_agreement_unverified"
-        ? "ရင်းမြစ်အများအပြားတွင် တူညီသော score ပုံစံကို တွေ့ထားသော်လည်း ရလဒ်အဖြစ် အတည်မပြုရသေးပါ။"
-        : story.research_status === "multiple_score_candidates_review"
-          ? "ရင်းမြစ်စာသားများတွင် score ပုံစံအမျိုးမျိုး တွေ့ရသဖြင့် map score နှင့် match result ကို မရောထွေးစေရန် စစ်ဆေးရန်လိုပါသည်။"
-          : "လက်ရှိရရှိထားသော ရင်းမြစ်စာသားကိုသာ အခြေခံထားပြီး အချက်အလက်များကို သီးခြားအတည်မပြုရသေးပါ။";
+      const rankedEvidence = [...evidence].sort((a,b) => (String(b.article_text || "").length - String(a.article_text || "").length));
+      const usable = rankedEvidence.find(row => cleanRecapSourceText(row.article_text).length >= 180)
+        || rankedEvidence.find(row => cleanRecapSourceText(row.description).length >= 100)
+        || rankedEvidence[0];
+      const rawContext = usable?.article_text || usable?.description || story.description || "";
+      const context = cleanRecapSourceText(rawContext).slice(0,2600);
+      const hasFullArticle = Boolean(usable?.article_text);
+      const qualityNote = context.length < 180
+        ? "အကြောင်းအရာမလုံလောက်သေးပါ။ ဒီသတင်းကို အဓိက Recap ထဲ မထည့်မီ မူရင်းသတင်းကို ထပ်မံရှာဖွေပါ။"
+        : hasFullArticle
+          ? "မူရင်းဆောင်းပါးစာသား ရရှိထားသည်။ အောက်ပါအချက်အလက်များကို အခြေခံပြီး မြန်မာလို သဘာဝကျသော ဇာတ်ညွှန်းအဖြစ် ပြန်လည်ရေးသားရန် လိုအပ်သည်။"
+          : "RSS အကျဉ်းချုပ်သာ ရရှိထားသည်။ အသေးစိတ်အချက်အလက်ကို မခန့်မှန်းဘဲ မူရင်းဆောင်းပါးကို ထပ်မံရယူရန် လိုအပ်သည်။";
       return [
-        "အပိုင်း " + (index+1) + " — " + story.title,
-        "တင်ဆက်ရန်: " + story.title + "။",
-        context ? "ရင်းမြစ်တွင် ဖော်ပြထားသည်မှာ — " + context : "ဒီသတင်းအတွက် ဖတ်ရှုနိုင်သော အကြောင်းအရာအပြည့်အစုံ မရရှိသေးပါ။ ခေါင်းစဉ်ကိုသာ အခြေခံပြီး အသေးစိတ်အချက်အလက် မဖြည့်စွက်ပါနှင့်။",
-        note,
-        "ရင်းမြစ်: " + (sourceNames.join(", ") || "မသိရှိရသေး") + " · ချိတ်ဆက်ထားသော ရင်းမြစ် " + Number(story.source_count || 0) + " ခု"
+        "သတင်း " + (index+1) + " — " + story.title,
+        "အကြောင်းအရာအခြေအနေ: " + (hasFullArticle ? "မူရင်းဆောင်းပါးရရှိ" : "RSS အကျဉ်းချုပ်သာ") + " · " + (context.length >= 180 ? "အချက်အလက်ရှိ" : "အချက်အလက်မလုံလောက်"),
+        context ? "ရင်းမြစ်မှ သန့်စင်ထားသော အချက်အလက် (မူရင်းဘာသာ):\n" + context : "ဖတ်ရှုနိုင်သော အကြောင်းအရာ မရရှိသေးပါ။ ခေါင်းစဉ်တစ်ခုတည်းမှ အကြောင်းအရာ မတီထွင်ပါနှင့်။",
+        qualityNote,
+        "ရင်းမြစ်: " + (sourceNames.join(", ") || "မသိရှိရသေး") + " · " + Number(story.source_count || 0) + " ခု"
       ].join("\n");
     });
     const script = [
       "CS2 RECAP — " + project.title,
-      "အခြေအနေ: ပထမမူကြမ်း · အလိုအလျောက်ဖွဲ့စည်းထားခြင်း · အချက်အလက်အတည်ပြုချက် မဟုတ်ပါ",
+      "အခြေအနေ: ရင်းမြစ်အချက်အလက် စုစည်းမူကြမ်း · မြန်မာ Narration အဖြစ် မပြောင်းရသေး · Fact-check မပြီးသေး",
       "",
       "အဖွင့်",
-      "မင်္ဂလာပါ။ ဒီနေ့ CS2 သတင်းအနှစ်ချုပ်မှာ ရရှိထားတဲ့ ရင်းမြစ်တွေထဲက သတင်းတွေကို စုစည်းတင်ဆက်ပေးသွားမှာ ဖြစ်ပါတယ်။ အတည်မပြုရသေးတဲ့ အချက်တွေကိုလည်း သီးခြားဖော်ပြထားပါတယ်။",
+      "မင်္ဂလာပါ။ ဒီနေ့ CS2 လောကမှာ ဖြစ်ပေါ်နေတဲ့ အရေးကြီးသတင်းတွေကို အချက်အလက်ရင်းမြစ်တွေနဲ့အတူ တင်ဆက်ပေးသွားပါမယ်။",
       "",
       blocks.join("\n\n"),
       "",
       "အပိတ်",
-      "ဒီနေ့အတွက် CS2 သတင်းအနှစ်ချုပ်ကတော့ ဒီလောက်ပါပဲ။ သတင်းတစ်ခုချင်းစီရဲ့ မူရင်းရင်းမြစ်နဲ့ အချက်အလက်တွေကို ထပ်မံစစ်ဆေးပြီးမှ နောက်ဆုံးဗီဒီယိုမှာ အသုံးပြုပါမယ်။ ကြည့်ရှုပေးတဲ့အတွက် ကျေးဇူးတင်ပါတယ်။"
+      "ဒီနေ့ CS2 သတင်းအနှစ်ချုပ်ကို ဒီမှာပဲ ရပ်နားပါမယ်။ နောက်ထပ် CS2 သတင်းတွေနဲ့ ပြန်လည်တွေ့ဆုံပါမယ်။ အားလုံးကို ကျေးဇူးတင်ပါတယ်။"
     ].join("\n");
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,sources_json,generated_at,updated_at)
       VALUES (?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
