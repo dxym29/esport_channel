@@ -339,7 +339,7 @@ function splitNarrationChunks(text, maxChars = 5500) {
   return chunks;
 }
 
-function splitNarrationAudioSegments(text, maxChars = 900) {
+function splitNarrationAudioSegments(text, maxChars = 5500) {
   const segments = [];
   let current = "";
   const sentences = String(text || "").replace(/\r/g, "").split(/\n+/)
@@ -764,7 +764,7 @@ app.whenReady().then(() => {
     const save = await dialog.showSaveDialog(mainWindow,{title:"Save Myanmar narration audio",defaultPath:safeName+"-"+voice+".wav",filters:[{name:"WAV audio",extensions:["wav"]}]});
     if (save.canceled || !save.filePath) return {canceled:true};
     const outputPath = path.resolve(save.filePath);
-    const chunks=splitNarrationAudioSegments(scriptText,900);
+    const chunks=splitNarrationAudioSegments(scriptText,5500);
     if (!chunks.length) throw new Error("No narration text remained after removing headings.");
     const tempDir=fs.mkdtempSync(path.join(app.getPath("temp"),"cs2-narration-"));
     const chunkFiles=[];
