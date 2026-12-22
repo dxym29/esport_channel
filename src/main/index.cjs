@@ -290,6 +290,8 @@ app.whenReady().then(() => {
     const linkCandidate = db.prepare(`INSERT INTO story_candidate_sources (candidate_id,source_id,source_item_id,source_name,source_url)
       VALUES (?,?,?,?,?) ON CONFLICT(candidate_id,source_id) DO UPDATE SET
       source_item_id=excluded.source_item_id,source_name=excluded.source_name,source_url=excluded.source_url`);
+    const updateClassification = db.prepare(`UPDATE story_candidates SET category=?,relevance=?,importance=?,confidence=?,
+      relevance_score=?,matched_terms=?,analyzed_at=CURRENT_TIMESTAMP WHERE id=?`);
     function canonicalizeUrl(raw) {
       const parsed = new URL(raw);
       parsed.hash = "";
@@ -310,6 +312,9 @@ app.whenReady().then(() => {
         const candidate = findCandidate.get(canonicalUrl);
         const sourceItem = findSourceItem.get(Number(id), item.url);
         linkCandidate.run(candidate.id, Number(id), sourceItem?.id || null, source.name, source.url);
+        const classification = classifyStory(item.title,item.description,source.name,source.url);
+        updateClassification.run(classification.category,classification.relevance,classification.importance,
+          classification.confidence,classification.score,JSON.stringify(classification.matched_terms),candidate.id);
       }
       return added;
     });
