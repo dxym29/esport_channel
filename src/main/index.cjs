@@ -220,6 +220,14 @@ function initializeDatabase() {
       FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
       FOREIGN KEY(story_candidate_id) REFERENCES story_candidates(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS project_scripts (
+      project_id INTEGER PRIMARY KEY,
+      script_text TEXT NOT NULL DEFAULT '',
+      sources_json TEXT NOT NULL DEFAULT '[]',
+      generated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS automation_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, stage TEXT NOT NULL, status TEXT NOT NULL,
@@ -286,6 +294,78 @@ app.whenReady().then(() => {
     LEFT JOIN story_candidate_sources cs ON cs.candidate_id=c.id
     WHERE ps.project_id=? GROUP BY c.id ORDER BY ps.selection_rank,c.importance DESC,c.id
   `).all(Number(id)));
+  ipcMain.handle("projects:script:get", (_event, id) =>
+    db.prepare("SELECT * FROM project_scripts WHERE project_id=?").get(Number(id)) || null);
+  ipcMain.handle("projects:script:generate", (_event, id) => {
+    const projectId = Number(id);
+    const project = db.prepare("SELECT id,title FROM projects WHERE id=?").get(projectId);
+    if (!project) throw new Error("Project not found.");
+    const stories = db.prepare(`
+      SELECT c.*, ps.selection_rank, COUNT(DISTINCT cs.source_id) AS source_count,
+        GROUP_CONCAT(DISTINCT cs.source_name) AS source_names
+      FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id
+      LEFT JOIN story_candidate_sources cs ON cs.candidate_id=c.id
+      WHERE ps.project_id=? GROUP BY c.id ORDER BY ps.selection_rank,c.importance DESC,c.id
+    `).all(projectId);
+    if (!stories.length) throw new Error("Add at least one story to this project before generating a script.");
+    const sourceRows = db.prepare(`
+      SELECT cs.source_name,si.url,si.title,si.description,si.article_title,si.article_text,
+        si.article_fetch_error,si.published_at
+      FROM story_candidate_sources cs LEFT JOIN source_items si ON si.id=cs.source_item_id
+      WHERE cs.candidate_id=? ORDER BY cs.linked_at
+    `);
+    const sources = [];
+    const blocks = stories.map((story,index) => {
+      const evidence = sourceRows.all(story.id).filter(row => row.url);
+      for (const row of evidence) sources.push({ story_id:story.id,story_title:story.title,source_name:row.source_name,url:row.url,
+        fetched:Boolean(row.article_text),published_at:row.published_at || "",fetch_error:row.article_fetch_error || "" });
+      const sourceNames = [...new Set(evidence.map(row => row.source_name).filter(Boolean))];
+      const usable = evidence.find(row => row.article_text) || evidence.find(row => row.description);
+      const context = String(story.description || usable?.description || "").trim().slice(0,900);
+      const note = story.research_status === "score_agreement_unverified"
+        ? "ရင်းမြစ်အများအပြားတွင် တူညီသော score ပုံစံကို တွေ့ထားသော်လည်း ရလဒ်အဖြစ် အတည်မပြုရသေးပါ။"
+        : story.research_status === "multiple_score_candidates_review"
+          ? "ရင်းမြစ်စာသားများတွင် score ပုံစံအမျိုးမျိုး တွေ့ရသဖြင့် map score နှင့် match result ကို မရောထွေးစေရန် စစ်ဆေးရန်လိုပါသည်။"
+          : "လက်ရှိရရှိထားသော ရင်းမြစ်စာသားကိုသာ အခြေခံထားပြီး အချက်အလက်များကို သီးခြားအတည်မပြုရသေးပါ။";
+      return [
+        "အပိုင်း " + (index+1) + " — " + story.title,
+        "တင်ဆက်ရန်: " + story.title + "။",
+        context ? "ရင်းမြစ်တွင် ဖော်ပြထားသည်မှာ — " + context : "ဒီသတင်းအတွက် ဖတ်ရှုနိုင်သော အကြောင်းအရာအပြည့်အစုံ မရရှိသေးပါ။ ခေါင်းစဉ်ကိုသာ အခြေခံပြီး အသေးစိတ်အချက်အလက် မဖြည့်စွက်ပါနှင့်။",
+        note,
+        "ရင်းမြစ်: " + (sourceNames.join(", ") || "မသိရှိရသေး") + " · ချိတ်ဆက်ထားသော ရင်းမြစ် " + Number(story.source_count || 0) + " ခု"
+      ].join("\\n");
+    });
+    const script = [
+      "CS2 RECAP — " + project.title,
+      "အခြေအနေ: ပထမမူကြမ်း · အလိုအလျောက်ဖွဲ့စည်းထားခြင်း · အချက်အလက်အတည်ပြုချက် မဟုတ်ပါ",
+      "",
+      "အဖွင့်",
+      "မင်္ဂလာပါ။ ဒီနေ့ CS2 သတင်းအနှစ်ချုပ်မှာ ရရှိထားတဲ့ ရင်းမြစ်တွေထဲက သတင်းတွေကို စုစည်းတင်ဆက်ပေးသွားမှာ ဖြစ်ပါတယ်။ အတည်မပြုရသေးတဲ့ အချက်တွေကိုလည်း သီးခြားဖော်ပြထားပါတယ်။",
+      "",
+      blocks.join("\\n\\n"),
+      "",
+      "အပိတ်",
+      "ဒီနေ့အတွက် CS2 သတင်းအနှစ်ချုပ်ကတော့ ဒီလောက်ပါပဲ။ သတင်းတစ်ခုချင်းစီရဲ့ မူရင်းရင်းမြစ်နဲ့ အချက်အလက်တွေကို ထပ်မံစစ်ဆေးပြီးမှ နောက်ဆုံးဗီဒီယိုမှာ အသုံးပြုပါမယ်။ ကြည့်ရှုပေးတဲ့အတွက် ကျေးဇူးတင်ပါတယ်။"
+    ].join("\\n");
+    db.prepare(`INSERT INTO project_scripts (project_id,script_text,sources_json,generated_at,updated_at)
+      VALUES (?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+      ON CONFLICT(project_id) DO UPDATE SET script_text=excluded.script_text,sources_json=excluded.sources_json,
+      generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,script,JSON.stringify(sources));
+    db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
+    return db.prepare("SELECT * FROM project_scripts WHERE project_id=?").get(projectId);
+  });
+  ipcMain.handle("projects:script:save", (_event, payload) => {
+    const projectId = Number(payload?.projectId);
+    const script = String(payload?.scriptText || "").trim();
+    if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
+    if (!db.prepare("SELECT id FROM projects WHERE id=?").get(projectId)) throw new Error("Project not found.");
+    if (!script) throw new Error("Script cannot be empty.");
+    if (script.length > 100000) throw new Error("Script is too long (maximum 100,000 characters).");
+    db.prepare(`INSERT INTO project_scripts (project_id,script_text) VALUES (?,?)
+      ON CONFLICT(project_id) DO UPDATE SET script_text=excluded.script_text,updated_at=CURRENT_TIMESTAMP`).run(projectId,script);
+    db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
+    return db.prepare("SELECT * FROM project_scripts WHERE project_id=?").get(projectId);
+  });
   ipcMain.handle("projects:create-from-stories", (_event, payload) => {
     const cleanTitle = String(payload?.title || "").trim();
     const ids = [...new Set((Array.isArray(payload?.storyIds) ? payload.storyIds : []).map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
