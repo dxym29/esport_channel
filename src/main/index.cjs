@@ -1011,6 +1011,22 @@ app.whenReady().then(() => {
     }
     return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
   });
+  ipcMain.handle("projects:visuals:arrange-by-story", (_event, projectId) => {
+    const id = Number(projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    const storyRanks = new Map(db.prepare("SELECT story_candidate_id,selection_rank FROM project_story_items WHERE project_id=? ORDER BY selection_rank,story_candidate_id").all(id).map(row => [Number(row.story_candidate_id), Number(row.selection_rank)]));
+    const rows = db.prepare("SELECT id,sort_order,story_candidate_id FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
+    const arranged = rows.map((row,index) => ({...row, originalIndex:index, storyRank:row.story_candidate_id == null ? Number.MAX_SAFE_INTEGER : (storyRanks.get(Number(row.story_candidate_id)) ?? Number.MAX_SAFE_INTEGER)}))
+      .sort((a,b) => a.storyRank - b.storyRank || a.originalIndex - b.originalIndex);
+    const save = db.transaction(() => {
+      const update = db.prepare("UPDATE project_visuals SET sort_order=? WHERE id=? AND project_id=?");
+      arranged.forEach((row,index) => update.run(-(index+1),row.id,id));
+      arranged.forEach((row,index) => update.run(index+1,row.id,id));
+      db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(id);
+    });
+    save();
+    return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
+  });
   ipcMain.handle("projects:visuals:update-timing", (_event, payload) => {
     const projectId = Number(payload?.projectId), visualId = Number(payload?.visualId);
     const startSeconds = Number(payload?.startSeconds), durationSeconds = Number(payload?.durationSeconds);
