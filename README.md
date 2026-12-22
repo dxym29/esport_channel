@@ -92,7 +92,7 @@ The project workspace can import still images and video clips that you own or ar
    ```dotenv
    FFMPEG_PATH=C:\\ffmpeg\\bin\\ffmpeg.exe
    ```
-4. Restart npm run start. In a project, import owned/licensed still images, confirm the narration WAV and SRT, then click Render MP4. The output location is selected in the save dialog and can be reopened from the project workspace.
+4. Restart npm run start. In a project, import owned/licensed still images and match clips, arrange the timeline with the up/down controls, confirm the narration WAV and SRT, then click Render MP4. The output location is selected in the save dialog and can be reopened from the project workspace.
 
 The renderer now supports a basic ordered mixed-media timeline of still images and user-imported video clips. Per-item custom in/out points, transitions, CS2 demo parsing, motion graphics, Shorts, and word-level subtitle alignment are not implemented yet. Rendering may take substantial time on a CPU-only PC. Check the complete MP4, subtitle readability, image rights, audio, and factual accuracy manually before publishing.
 
