@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("studio", {
   createProject: (title) => ipcRenderer.invoke("projects:create", title),
   listSources: () => ipcRenderer.invoke("sources:list"),
   listStories: () => ipcRenderer.invoke("stories:list"),
+  analyzeStories: () => ipcRenderer.invoke("stories:analyze"),
   collectSource: (id) => ipcRenderer.invoke("sources:collect", id),
   listSourceItems: (id) => ipcRenderer.invoke("sources:items", id),
   openExternal: (url) => ipcRenderer.invoke("sources:open-external", url),
