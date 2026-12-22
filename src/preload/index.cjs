@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld("studio", {
   openProjectAudio: (payload) => ipcRenderer.invoke("projects:audio:open", payload),
   saveProjectSubtitles: (payload) => ipcRenderer.invoke("projects:subtitles:save", payload),
   exportProjectSubtitles: (payload) => ipcRenderer.invoke("projects:subtitles:export", payload),
+  getProjectPublishMetadata: (projectId) => ipcRenderer.invoke("projects:publish-metadata:get", projectId),
+  saveProjectPublishMetadata: (payload) => ipcRenderer.invoke("projects:publish-metadata:save", payload),
   getProjectQC: (projectId) => ipcRenderer.invoke("projects:qc:get", projectId),
   saveProjectQC: (payload) => ipcRenderer.invoke("projects:qc:save", payload),
   approveProjectQC: (projectId) => ipcRenderer.invoke("projects:qc:approve", projectId),
