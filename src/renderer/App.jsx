@@ -16,6 +16,7 @@ const blankSource = { name: "", source_type: "News", url: "", notes: "", status:
 
 export default function App() {
   const [page, setPage] = useState("Dashboard");
+  const [selectedProject, setSelectedProject] = useState(null);
   const [status, setStatus] = useState({ database: "connecting" });
   const [projects, setProjects] = useState([]);
   const [sources, setSources] = useState([]);
@@ -35,6 +36,14 @@ export default function App() {
   }
   useEffect(() => { refresh(); }, []);
 
+  async function openProject(project) {
+    try {
+      const fullProject = await window.studio.getProject(project.id);
+      if (!fullProject) throw new Error("Project could not be found in the local database.");
+      setSelectedProject(fullProject);
+      setPage("Project Workspace");
+    } catch (err) { window.alert(err.message || "Could not open project."); }
+  }
   async function createProject(event) {
     event.preventDefault();
     if (!title.trim()) return;
@@ -85,7 +94,7 @@ export default function App() {
             </section>
             <section className="content-grid">
               <div className="panel project-panel"><div className="panel-heading"><div><h2>Recent projects</h2><p>Your latest recap workspaces</p></div><button className="text-button" onClick={() => setPage("Projects")}>View all <span>↗</span></button></div>
-                {projects.length === 0 ? <div className="empty-state"><div className="empty-icon"><FileVideo2 size={25} /></div><h3>No projects yet</h3><p>Create a project to start organizing matches, clips, and recap scripts.</p><button className="secondary-button" onClick={() => setShowCreate(true)}><Plus size={15} /> Create first project</button></div> : <ProjectList projects={projects} />}
+                {projects.length === 0 ? <div className="empty-state"><div className="empty-icon"><FileVideo2 size={25} /></div><h3>No projects yet</h3><p>Create a project to start organizing matches, clips, and recap scripts.</p><button className="secondary-button" onClick={() => setShowCreate(true)}><Plus size={15} /> Create first project</button></div> : <ProjectList projects={projects} onOpen={openProject} />}
               </div>
               <div className="panel pipeline-panel"><div className="panel-heading"><div><h2>Production pipeline</h2><p>Daily recap workflow</p></div><span className="tag">PLANNED</span></div>
                 <PipelineStep number="01" title="Collect sources" detail="Matches, news, demos and footage" /><PipelineStep number="02" title="Verify & analyze" detail="Cross-check facts and rank highlights" /><PipelineStep number="03" title="Script & narration" detail="Myanmar script, voice and subtitles" /><PipelineStep number="04" title="Render & review" detail="Long video and vertical Shorts" last />
@@ -96,6 +105,12 @@ export default function App() {
           </>}
 
           {page === "Projects" && <div className="panel full-panel"><div className="panel-heading"><div><h2>All projects</h2><p>Projects are stored in your local SQLite database.</p></div><button className="primary-button small" onClick={() => setShowCreate(true)}><Plus size={15} /> New project</button></div>{projects.length ? <ProjectList projects={projects} /> : <div className="empty-state"><div className="empty-icon"><Archive size={24} /></div><h3>Your project list is empty</h3><p>Create your first CS2 recap project.</p></div>}</div>}
+
+          {page === "Project Workspace" && selectedProject && <div className="project-workspace">
+            <button className="text-button back-button" onClick={() => setPage("Projects")}>← Back to projects</button>
+            <div className="panel project-hero"><div className="project-hero-icon"><FileVideo2 size={25} /></div><div className="project-hero-copy"><div className="modal-kicker">PROJECT WORKSPACE · #{selectedProject.id}</div><h2>{selectedProject.title}</h2><p>Created {new Date(selectedProject.created_at.replace(" ", "T") + "Z").toLocaleString()}</p></div><span className="project-status">{selectedProject.status}</span></div>
+            <div className="project-workspace-grid"><div className="panel workspace-section"><div className="panel-heading"><div><h2>Project overview</h2><p>Workspace information</p></div></div><div className="detail-line"><span>Content type</span><b>{selectedProject.content_type}</b></div><div className="detail-line"><span>Project status</span><b>{selectedProject.status}</b></div><div className="detail-line"><span>Last updated</span><b>{new Date(selectedProject.updated_at.replace(" ", "T") + "Z").toLocaleString()}</b></div></div><div className="panel workspace-section"><div className="panel-heading"><div><h2>Production stages</h2><p>Project-specific workflow will appear here</p></div><span className="tag">NOT STARTED</span></div><PipelineStep number="01" title="Collect match sources" detail="News, match links, teams and players" /><PipelineStep number="02" title="Add footage & demo" detail="Owned or licensed media only" /><PipelineStep number="03" title="Build recap" detail="Verified facts, Myanmar script and voice" /><PipelineStep number="04" title="Review & render" detail="Approve before publishing" last /></div></div>
+          </div>}
 
           {page === "Sources" && <div className="panel full-panel source-panel">
             <div className="panel-heading"><div><h2>Source library</h2><p>Keep track of the references used for CS2 recaps. Saved locally on this PC.</p></div><button className="primary-button small" onClick={() => openSource()}><Plus size={15} /> Add source</button></div>
@@ -121,4 +136,4 @@ export default function App() {
 }
 function Stat({ icon: Icon, label, value, note }) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><Icon size={17} /></div><div className="stat-value">{value}</div><div className="stat-note">{note}</div></div>; }
 function PipelineStep({ number, title, detail, last }) { return <div className={last ? "pipeline-step last" : "pipeline-step"}><div className="step-number">{number}</div><div><b>{title}</b><small>{detail}</small></div><span className="step-state">NOT STARTED</span></div>; }
-function ProjectList({ projects }) { return <div className="project-list">{projects.map(project => <div className="project-row" key={project.id}><div className="project-symbol"><FileVideo2 size={18} /></div><div className="project-info"><b>{project.title}</b><small>Created {new Date(project.created_at.replace(" ", "T") + "Z").toLocaleDateString()}</small></div><span className="project-status">{project.status}</span></div>)}</div>; }
+function ProjectList({ projects, onOpen }) { return <div className="project-list">{projects.map(project => <div className="project-row" key={project.id}><div className="project-symbol"><FileVideo2 size={18} /></div><div className="project-info"><b>{project.title}</b><small>Created {new Date(project.created_at.replace(" ", "T") + "Z").toLocaleDateString()}</small></div><span className="project-status">{project.status}</span><button className="open-project-button" onClick={() => onOpen(project)}>Open project <span>↗</span></button></div>)}</div>; }
