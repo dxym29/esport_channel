@@ -33,7 +33,6 @@ function requestGeminiJson(prompt) {
     const model = String(process.env.GEMINI_MODEL || "gemini-3.8-flash").trim();
     if (!/^[A-Za-z0-9._-]+$/.test(model)) return reject(new Error("GEMINI_MODEL value is invalid."));
     const endpoint = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
-    endpoint.searchParams.set("key", apiKey);
     const schema = {
       type: "OBJECT",
       properties: {
@@ -72,7 +71,7 @@ function requestGeminiJson(prompt) {
     });
     const req = https.request(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body), "x-goog-api-key": apiKey },
       timeout: Number(process.env.GEMINI_TIMEOUT_MS || 120000)
     }, response => {
       const chunks = [];
