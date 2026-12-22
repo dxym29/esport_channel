@@ -181,6 +181,16 @@ export default function App() {
     } catch (err) { setSubtitleMessage(err.message || "Subtitle generation failed."); }
     finally { setScriptBusy(false); }
   }
+  async function saveProjectSubtitles() {
+    if (!selectedProject || !subtitleSrt.trim()) return;
+    setScriptBusy(true); setSubtitleMessage("");
+    try {
+      const result = await window.studio.saveProjectSubtitles({ projectId:selectedProject.id,subtitleSrt });
+      setSubtitleSrt(result.subtitle_srt || "");
+      setSubtitleMessage("Subtitle ပြင်ဆင်ချက်တွေကို project ထဲ သိမ်းပြီးပါပြီ။");
+    } catch (err) { setSubtitleMessage(err.message || "Could not save subtitles."); }
+    finally { setScriptBusy(false); }
+  }
   async function exportProjectSubtitles() {
     if (!selectedProject || !subtitleSrt.trim()) return;
     try {
@@ -261,7 +271,7 @@ export default function App() {
               {scriptMessage && <p className="story-analysis-message">{scriptMessage}</p>}
               <textarea className="script-editor" value={projectScript} onChange={event => setProjectScript(event.target.value)} placeholder="Generate a draft from the selected stories. You can edit it here and save manually." />
               <div className="subtitle-workspace">
-                <div className="subtitle-heading"><div><b>Myanmar subtitles · SRT</b><small>Estimated timing from text length. Re-sync after voice generation.</small></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectScript.trim()} onClick={generateProjectSubtitles}>Generate subtitles</button><button className="primary-button small" disabled={!subtitleSrt.trim()} onClick={exportProjectSubtitles}>Export .srt</button></div></div>
+                <div className="subtitle-heading"><div><b>Myanmar subtitles · SRT</b><small>Estimated timing from text length. Re-sync after voice generation.</small></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectScript.trim()} onClick={generateProjectSubtitles}>Generate subtitles</button><button className="secondary-button" disabled={scriptBusy || !subtitleSrt.trim()} onClick={saveProjectSubtitles}>Save SRT</button><button className="primary-button small" disabled={!subtitleSrt.trim()} onClick={exportProjectSubtitles}>Export .srt</button></div></div>
                 {subtitleMessage && <p className="story-analysis-message">{subtitleMessage}</p>}
                 <textarea className="subtitle-editor" value={subtitleSrt} onChange={event => setSubtitleSrt(event.target.value)} placeholder="Generate subtitles from your edited Myanmar script." />
               </div>
