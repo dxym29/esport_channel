@@ -600,6 +600,7 @@ function initializeDatabase() {
       file_path TEXT NOT NULL,
       original_name TEXT NOT NULL,
       sort_order INTEGER NOT NULL DEFAULT 0,
+      media_type TEXT NOT NULL DEFAULT 'image',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
@@ -609,6 +610,8 @@ function initializeDatabase() {
       summary_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  const visualColumns = new Set(db.prepare("PRAGMA table_info(project_visuals)").all().map(column => column.name));
+  if (!visualColumns.has("media_type")) db.exec("ALTER TABLE project_visuals ADD COLUMN media_type TEXT NOT NULL DEFAULT 'image'");
   const scriptColumns = new Set(db.prepare("PRAGMA table_info(project_scripts)").all().map(column => column.name));
   if (!scriptColumns.has("subtitle_srt")) db.exec("ALTER TABLE project_scripts ADD COLUMN subtitle_srt TEXT NOT NULL DEFAULT ''");
   if (!scriptColumns.has("audio_path")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_path TEXT NOT NULL DEFAULT ''");
@@ -940,30 +943,38 @@ app.whenReady().then(() => {
     const id = Number(projectId);
     if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
     const picked = await dialog.showOpenDialog(mainWindow, {
-      title: "Import owned or licensed CS2 still images",
+      title: "Import owned or licensed CS2 images and match clips",
       properties: ["openFile", "multiSelections"],
-      filters: [{ name: "Still images", extensions: ["jpg", "jpeg", "png", "webp", "bmp"] }]
+      filters: [
+        { name: "Supported media", extensions: ["jpg", "jpeg", "png", "webp", "bmp", "mp4", "mov", "m4v", "mkv", "webm", "avi"] },
+        { name: "Still images", extensions: ["jpg", "jpeg", "png", "webp", "bmp"] },
+        { name: "Video clips", extensions: ["mp4", "mov", "m4v", "mkv", "webm", "avi"] }
+      ]
     });
     if (picked.canceled || !picked.filePaths.length) return { canceled: true, added: 0 };
-    const allowed = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp"]);
+    const imageExts = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp"]);
+    const videoExts = new Set([".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"]);
     const chosen = picked.filePaths.slice(0, 100);
     const projectDir = path.join(app.getPath("userData"), "media", "project-" + id, "visuals");
     fs.mkdirSync(projectDir, { recursive: true });
-    const insert = db.prepare("INSERT INTO project_visuals (project_id,file_path,original_name,sort_order) VALUES (?,?,?,?)");
+    const insert = db.prepare("INSERT INTO project_visuals (project_id,file_path,original_name,sort_order,media_type) VALUES (?,?,?,?,?)");
     let added = 0;
+    let skipped = 0;
     const existing = db.prepare("SELECT COALESCE(MAX(sort_order),0) AS max_order FROM project_visuals WHERE project_id=?").get(id).max_order;
     for (const sourcePath of chosen) {
       const ext = path.extname(sourcePath).toLowerCase();
-      if (!allowed.has(ext)) continue;
+      const mediaType = imageExts.has(ext) ? "image" : videoExts.has(ext) ? "video" : "";
+      if (!mediaType) { skipped++; continue; }
       const stat = fs.statSync(sourcePath);
-      if (!stat.isFile() || stat.size > 40 * 1024 * 1024) continue;
+      const maxBytes = mediaType === "video" ? 1024 * 1024 * 1024 : 40 * 1024 * 1024;
+      if (!stat.isFile() || stat.size <= 0 || stat.size > maxBytes) { skipped++; continue; }
       const target = path.join(projectDir, "visual-" + Date.now() + "-" + (existing + added + 1) + ext);
       fs.copyFileSync(sourcePath, target);
-      insert.run(id, target, path.basename(sourcePath), existing + added + 1);
+      insert.run(id, target, path.basename(sourcePath), existing + added + 1, mediaType);
       added++;
     }
     if (added) db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(id);
-    return { canceled: false, added, visuals: db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id) };
+    return { canceled: false, added, skipped, visuals: db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id) };
   });
   ipcMain.handle("projects:visuals:remove", (_event, payload) => {
     const projectId = Number(payload?.projectId), visualId = Number(payload?.visualId);
@@ -975,6 +986,25 @@ app.whenReady().then(() => {
     if (resolved.startsWith(ownedDir) && fs.existsSync(resolved)) fs.unlinkSync(resolved);
     db.prepare("DELETE FROM project_visuals WHERE id=? AND project_id=?").run(visualId, projectId);
     db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(projectId);
+    return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
+  });
+  ipcMain.handle("projects:visuals:move", (_event, payload) => {
+    const projectId = Number(payload?.projectId), visualId = Number(payload?.visualId), direction = String(payload?.direction || "");
+    if (!Number.isSafeInteger(projectId) || projectId < 1 || !Number.isSafeInteger(visualId) || visualId < 1 || !["up", "down"].includes(direction)) throw new Error("Invalid timeline move.");
+    const rows = db.prepare("SELECT id,sort_order FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
+    const index = rows.findIndex(row => row.id === visualId);
+    if (index < 0) throw new Error("Timeline item not found.");
+    const otherIndex = direction === "up" ? index - 1 : index + 1;
+    if (otherIndex >= 0 && otherIndex < rows.length) {
+      const swap = db.transaction(() => {
+        const current = rows[index], other = rows[otherIndex];
+        db.prepare("UPDATE project_visuals SET sort_order=? WHERE id=?").run(-1, current.id);
+        db.prepare("UPDATE project_visuals SET sort_order=? WHERE id=?").run(current.sort_order, other.id);
+        db.prepare("UPDATE project_visuals SET sort_order=? WHERE id=?").run(other.sort_order, current.id);
+        db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(projectId);
+      });
+      swap();
+    }
     return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
   });
   ipcMain.handle("projects:video:render", async (_event, payload) => {
@@ -989,7 +1019,10 @@ app.whenReady().then(() => {
     if (subtitleSrt.length > 500000) throw new Error("Subtitle file is too large.");
     const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
     if (!visuals.length) throw new Error("Import at least one owned or licensed still image before rendering.");
-    for (const visual of visuals) if (!fs.existsSync(visual.file_path)) throw new Error("Missing visual file: " + visual.original_name + ". Remove and import it again.");
+    for (const visual of visuals) {
+      if (!fs.existsSync(visual.file_path)) throw new Error("Missing media file: " + visual.original_name + ". Remove and import it again.");
+      if (!["image", "video"].includes(visual.media_type || "image")) throw new Error("Unsupported timeline media type: " + visual.original_name);
+    }
     const ffmpeg = String(process.env.FFMPEG_PATH || "ffmpeg").trim().replace(/^"|"$/g, "");
     let probe;
     try { probe = await runChildProcess(ffmpeg, ["-hide_banner", "-version"], { timeoutMs: 15000 }); }
@@ -1009,12 +1042,14 @@ app.whenReady().then(() => {
       fs.writeFileSync(path.join(tempDir, "subtitles.srt"), subtitleSrt.replace(/\r/g, ""), "utf8");
       const args = ["-hide_banner", "-y"];
       const segmentDuration = duration / visuals.length;
+      const segmentDurations = visuals.map((visual, index) => index === visuals.length - 1 ? duration - segmentDuration * index : segmentDuration);
       visuals.forEach((visual, index) => {
-        args.push("-loop", "1", "-framerate", "30", "-t", String(index === visuals.length - 1 ? duration - segmentDuration * index : segmentDuration), "-i", visual.file_path);
+        if ((visual.media_type || "image") === "video") args.push("-stream_loop", "-1", "-i", visual.file_path);
+        else args.push("-loop", "1", "-framerate", "30", "-t", String(segmentDurations[index]), "-i", visual.file_path);
       });
       args.push("-i", scriptRow.audio_path);
       const filterParts = visuals.map((visual, index) =>
-        "[" + index + ":v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v" + index + "]"
+        "[" + index + ":v]trim=duration=" + segmentDurations[index].toFixed(6) + ",setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p[v" + index + "]"
       );
       filterParts.push(visuals.map((visual, index) => "[v" + index + "]").join("") + "concat=n=" + visuals.length + ":v=1:a=0[base]");
       filterParts.push("[base]subtitles=filename=subtitles.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=0,MarginV=48'[vout]");
@@ -1024,7 +1059,7 @@ app.whenReady().then(() => {
       await runChildProcess(ffmpeg, args, { cwd: tempDir, timeoutMs: 4 * 60 * 60 * 1000 });
       if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("FFmpeg did not produce a valid MP4 file.");
       db.prepare("UPDATE project_scripts SET subtitle_srt=?,video_path=?,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(subtitleSrt, outputPath, projectId);
-      return { canceled: false, output_path: outputPath, duration_seconds: duration, visual_count: visuals.length };
+      return { canceled: false, output_path: outputPath, duration_seconds: duration, visual_count: visuals.length, video_count: visuals.filter(item => item.media_type === "video").length, image_count: visuals.filter(item => (item.media_type || "image") === "image").length };
     } finally { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
   });
   ipcMain.handle("projects:video:open", async (_event, payload) => {
