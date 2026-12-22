@@ -76,7 +76,8 @@ export default function App() {
   function recommendStories() {
     const candidates = stories.filter(story => story.relevance === "relevant" || story.relevance === "review");
     const score = story => {
-      const age = story.published_at ? Math.max(0, (Date.now() - Date.parse(story.published_at)) / 86400000) : 30;
+      const publishedMs = story.published_at ? Date.parse(story.published_at) : NaN;
+      const age = Number.isFinite(publishedMs) ? Math.max(0, (Date.now() - publishedMs) / 86400000) : 30;
       let fullArticles = 0;
       try { fullArticles = JSON.parse(story.evidence_json || "[]").filter(item => item.fetched).length; } catch {}
       return (story.relevance === "relevant" ? 12 : 4)
