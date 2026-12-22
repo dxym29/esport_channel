@@ -1481,21 +1481,31 @@ app.whenReady().then(() => {
     const saveAnalysis=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,duration_seconds,analyzed_at,updated_at) VALUES(?,?,?,'completed',?,'',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET video_url=excluded.video_url,model=excluded.model,status='completed',analysis_json=excluded.analysis_json,error='',duration_seconds=excluded.duration_seconds,analyzed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP");
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
     const analysisCandidates=unique.slice(0,4);
+    let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
       const item=analysisCandidates[index];
-      emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"analyzing",message:"Gemini က video အစစ်ကို ကြည့်ပြီး Moment timestamp ရှာနေသည်…"});
       let analysis=null;
       const cachedAnalysis=readAnalysis.get(item.video_id);
       if(cachedAnalysis){try{analysis=JSON.parse(cachedAnalysis.analysis_json||"{}");analysisCacheHits++;}catch{}}
       if(!analysis){
-        try{
-          analysis=await analyzePublicYouTubeVideo(item.url,item);
-          saveAnalysis.run(item.video_id,item.url,analysis.model,JSON.stringify(analysis));
-          analyzedVideos++;
-        }catch(error){
-          item.analysis_error=String(error.message||error).slice(0,900);
-          saveAnalysisError.run(item.video_id,item.url,item.analysis_error);
+        const durationSeconds=Math.max(0,Number(item.duration_seconds||0));
+        if(durationSeconds>0&&dailyVideoSeconds+durationSeconds>8*60*60){
+          item.analysis_error="Gemini YouTube video-analysis daily 8-hour allowance reached; metadata retained for a later run.";
+          emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_only",message:"နေ့စဉ် Video analysis အချိန်ကန့်သတ်ချက် ပြည့်သွားသည်။"});
+        }else{
+          emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"analyzing",message:"Gemini က video အစစ်ကို ကြည့်ပြီး Moment timestamp ရှာနေသည်…"});
+          try{
+            analysis=await analyzePublicYouTubeVideo(item.url,item);
+            saveAnalysis.run(item.video_id,item.url,analysis.model,JSON.stringify(analysis),durationSeconds);
+            dailyVideoSeconds+=durationSeconds;
+            analyzedVideos++;
+          }catch(error){
+            item.analysis_error=String(error.message||error).slice(0,900);
+            saveAnalysisError.run(item.video_id,item.url,item.analysis_error);
+          }
         }
+      }else{
+        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"cached",message:"ယခင် Gemini video analysis ကို ပြန်သုံးနေသည်။"});
       }
       if(analysis){
         item.analysis=analysis;
