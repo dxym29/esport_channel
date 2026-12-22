@@ -1,8 +1,9 @@
-const { app, BrowserWindow, ipcMain, shell, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
+const crypto = require("node:crypto");
 const zlib = require("node:zlib");
 const { spawn } = require("node:child_process");
 const Database = require("better-sqlite3");
@@ -503,6 +504,34 @@ function runChildProcess(executable, args, options = {}) {
   });
 }
 
+
+function googleTokenRequest(params) {
+  return new Promise((resolve,reject)=>{
+    const body=new URLSearchParams(params).toString();
+    const req=https.request("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Content-Length":Buffer.byteLength(body)},timeout:30000},res=>{
+      const chunks=[];let size=0;
+      res.on("data",chunk=>{size+=chunk.length;if(size>2000000){req.destroy(new Error("Google OAuth response too large."));return;}chunks.push(chunk);});
+      res.on("end",()=>{let data;try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{return reject(new Error("Google OAuth returned an unreadable response."));}
+        if(res.statusCode<200||res.statusCode>=300)return reject(new Error("Google OAuth HTTP "+res.statusCode+": "+String(data.error_description||data.error||"Request failed").slice(0,500)));
+        resolve(data);
+      });
+    });
+    req.on("timeout",()=>req.destroy(new Error("Google OAuth request timed out.")));
+    req.on("error",reject);req.write(body);req.end();
+  });
+}
+function readYouTubeRefreshToken() {
+  const row=db.prepare("SELECT value FROM app_settings WHERE key='youtube_refresh_token_enc'").get();
+  if(!row?.value)return "";
+  if(!safeStorage.isEncryptionAvailable())throw new Error("Windows secure storage is unavailable; cannot decrypt the saved YouTube token.");
+  try{return safeStorage.decryptString(Buffer.from(row.value,"base64"));}catch{throw new Error("Saved YouTube authorization could not be decrypted. Reconnect the Google account.");}
+}
+function saveYouTubeRefreshToken(token) {
+  if(!safeStorage.isEncryptionAvailable())throw new Error("Windows secure storage is unavailable; refusing to store a plain-text YouTube refresh token.");
+  const encrypted=safeStorage.encryptString(String(token));
+  db.prepare("INSERT INTO app_settings(key,value) VALUES('youtube_refresh_token_enc',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(encrypted.toString("base64"));
+}
+
 function initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
@@ -683,6 +712,53 @@ function createWindow() {
 
 app.whenReady().then(() => {
   initializeDatabase();
+  ipcMain.handle("youtube:auth:status", () => {
+    const configured=Boolean(String(process.env.GOOGLE_CLIENT_ID||"").trim()&&String(process.env.GOOGLE_CLIENT_SECRET||"").trim());
+    let connected=false;try{connected=Boolean(readYouTubeRefreshToken());}catch{}
+    return {configured,connected,secureStorage:safeStorage.isEncryptionAvailable()};
+  });
+  ipcMain.handle("youtube:auth:connect", async () => {
+    const clientId=String(process.env.GOOGLE_CLIENT_ID||"").trim(),clientSecret=String(process.env.GOOGLE_CLIENT_SECRET||"").trim();
+    if(!clientId||!clientSecret)throw new Error("Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the project-root .env file, then restart the app.");
+    if(!safeStorage.isEncryptionAvailable())throw new Error("Windows secure storage is unavailable. YouTube credentials will not be stored insecurely.");
+    const state=crypto.randomBytes(24).toString("hex");
+    const server=http.createServer();
+    let timer;
+    try {
+      const result=await new Promise((resolve,reject)=>{
+        server.on("request",(req,res)=>{
+          const url=new URL(req.url,"http://127.0.0.1");
+          if(url.pathname!=="/oauth2callback"){res.writeHead(404);res.end("Not found");return;}
+          if(url.searchParams.get("state")!==state){res.writeHead(400);res.end("Invalid OAuth state. You can close this tab.");reject(new Error("Google OAuth state validation failed."));return;}
+          const error=url.searchParams.get("error");
+          if(error){res.writeHead(400,{"Content-Type":"text/plain; charset=utf-8"});res.end("YouTube authorization was not completed. You can close this tab.");reject(new Error("Google authorization failed: "+error));return;}
+          const code=url.searchParams.get("code");
+          if(!code){res.writeHead(400);res.end("Missing authorization code.");reject(new Error("Google OAuth callback did not contain an authorization code."));return;}
+          res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});res.end("<!doctype html><meta charset=utf-8><title>Connected</title><h2>YouTube account connected</h2><p>You can close this tab and return to CS2 Recap Studio.</p>");
+          resolve(code);
+        });
+        server.on("error",reject);
+        server.listen(0,"127.0.0.1",async()=>{
+          const port=server.address().port,redirectUri="http://127.0.0.1:"+port+"/oauth2callback";
+          const authUrl=new URL("https://accounts.google.com/o/oauth2/v2/auth");
+          authUrl.searchParams.set("client_id",clientId);authUrl.searchParams.set("redirect_uri",redirectUri);
+          authUrl.searchParams.set("response_type","code");authUrl.searchParams.set("scope","https://www.googleapis.com/auth/youtube.upload");
+          authUrl.searchParams.set("access_type","offline");authUrl.searchParams.set("prompt","consent");authUrl.searchParams.set("state",state);
+          try{await shell.openExternal(authUrl.toString());}catch(error){reject(error);}
+        });
+        timer=setTimeout(()=>reject(new Error("Google sign-in timed out after 5 minutes. Please try again.")),5*60*1000);
+      });
+      const port=server.address().port,redirectUri="http://127.0.0.1:"+port+"/oauth2callback";
+      const tokens=await googleTokenRequest({code:result,client_id:clientId,client_secret:clientSecret,redirect_uri:redirectUri,grant_type:"authorization_code"});
+      if(!tokens.refresh_token)throw new Error("Google did not return a refresh token. Revoke this app in your Google Account permissions and connect again.");
+      saveYouTubeRefreshToken(tokens.refresh_token);
+      return {connected:true};
+    } finally {if(timer)clearTimeout(timer);try{server.close();}catch{}}
+  });
+  ipcMain.handle("youtube:auth:disconnect", () => {
+    db.prepare("DELETE FROM app_settings WHERE key='youtube_refresh_token_enc'").run();
+    return {connected:false};
+  });
   ipcMain.handle("app:get-status", () => ({
     appName: "CS2 Recap Studio",
     database: "ready",
