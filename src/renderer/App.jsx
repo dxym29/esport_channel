@@ -50,6 +50,8 @@ export default function App() {
   const [publishMeta,setPublishMeta] = useState({title:"",description:"",tags:[],privacy_status:"private"});
   const [publishMessage,setPublishMessage] = useState("");
   const [publishBusy,setPublishBusy] = useState(false);
+  const [youtubeAuth,setYoutubeAuth] = useState({configured:false,connected:false,secureStorage:false});
+  const [youtubeAuthBusy,setYoutubeAuthBusy] = useState(false);
   const [scriptBusy, setScriptBusy] = useState(false);
   const [scriptMessage, setScriptMessage] = useState("");
   const [selectionMessage, setSelectionMessage] = useState("");
@@ -79,6 +81,7 @@ export default function App() {
   useEffect(() => {
     refresh();
     window.studio.getAutomationSettings().then(setAutomationSettings).catch(err => setAutomationMessage(err.message || "Could not load automation settings."));
+    window.studio.getYouTubeAuthStatus().then(setYoutubeAuth).catch(() => {});
   }, []);
 
   async function analyzeStories() {
@@ -331,6 +334,18 @@ export default function App() {
     try {await window.studio.openProjectVideo({filePath:shortPath});}
     catch(err){setShortMessage(err.message || "Could not open Short video.");}
   }
+  async function connectYouTubeAccount() {
+    setYoutubeAuthBusy(true);setPublishMessage("");
+    try {await window.studio.connectYouTubeAccount();const state=await window.studio.getYouTubeAuthStatus();setYoutubeAuth(state);setPublishMessage("Google account ချိတ်ဆက်ပြီးပါပြီ။ Upload ကို QC approval gate နဲ့ပဲ ဆက်လုပ်နိုင်ပါမယ်။");}
+    catch(err){setPublishMessage(err.message || "Google account connection failed.");}
+    finally{setYoutubeAuthBusy(false);}
+  }
+  async function disconnectYouTubeAccount() {
+    setYoutubeAuthBusy(true);
+    try{await window.studio.disconnectYouTubeAccount();setYoutubeAuth(await window.studio.getYouTubeAuthStatus());setPublishMessage("YouTube account authorization ကို ဒီ app မှာ ဖြုတ်ပြီးပါပြီ။");}
+    catch(err){setPublishMessage(err.message || "Could not disconnect YouTube.");}
+    finally{setYoutubeAuthBusy(false);}
+  }
   async function savePublishMetadata() {
     if (!selectedProject) return;
     setPublishBusy(true); setPublishMessage("");
@@ -498,6 +513,13 @@ export default function App() {
                  <p className="narration-note">Approval သည် လက်ရှိ MP4 အတွက်သာ ဖြစ်သည်။ ဤအဆင့်တွင် YouTube upload/publish မလုပ်ပါ။</p>
                </div>
                <div className="publish-panel">
+                 <div className="publish-auth-row">
+                   <div><b>Google / YouTube account</b><small>{youtubeAuth.connected ? "Account connected · refresh token encrypted by Windows secure storage" : youtubeAuth.configured ? "OAuth credentials ready · connect your channel" : "OAuth client credentials not configured"}</small></div>
+                   <div className="script-actions">{youtubeAuth.connected ? <button className="secondary-button" disabled={youtubeAuthBusy} onClick={disconnectYouTubeAccount}>Disconnect</button> : <button className="primary-button small" disabled={youtubeAuthBusy || !youtubeAuth.configured || !youtubeAuth.secureStorage} onClick={connectYouTubeAccount}>{youtubeAuthBusy ? "Connecting…" : "Connect YouTube account"}</button>}</div>
+                 </div>
+                 {!youtubeAuth.configured && <p className="narration-note">Google Cloud မှ OAuth Client ID / Client Secret ကို ရယူပြီး project root .env ထဲတွင် GOOGLE_CLIENT_ID နှင့် GOOGLE_CLIENT_SECRET ဖြည့်ကာ app ကို restart လုပ်ပါ။ YouTube Data API v3 ကိုလည်း Enable လုပ်ထားရပါမယ်။</p>}
+                 {!youtubeAuth.secureStorage && <p className="story-analysis-message">Windows secure storage မရနိုင်သေးပါ။ Token ကို plain text မသိမ်းပါ၊ account ချိတ်ဆက်ခြင်းကို ပိတ်ထားပါတယ်။</p>}
+
                  <div className="subtitle-heading"><div><b>YouTube publishing · Metadata draft</b><small>QC အတည်ပြုပြီးသော MP4 အတွက်သာ နောက်ပိုင်း upload လုပ်နိုင်မည်။ အခု metadata ကိုသာ ပြင်ဆင်သိမ်းဆည်းမည်။</small></div><span className="qc-state">DRAFT</span></div>
                  <label className="publish-field">Video title <input maxLength={100} value={publishMeta.title} onChange={event=>setPublishMeta(current=>({...current,title:event.target.value}))} placeholder="CS2 Weekly Recap — ..." /></label>
                  <label className="publish-field">Description <textarea rows={5} maxLength={5000} value={publishMeta.description} onChange={event=>setPublishMeta(current=>({...current,description:event.target.value}))} placeholder="ဒီ recap ထဲမှာ ပါဝင်တဲ့ သတင်းများ၊ source links နှင့် credits..." /></label>
