@@ -22,6 +22,10 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [sources, setSources] = useState([]);
   const [stories, setStories] = useState([]);
+  const [selectedStoryIds, setSelectedStoryIds] = useState([]);
+  const [projectStories, setProjectStories] = useState([]);
+  const [selectionMessage, setSelectionMessage] = useState("");
+  const [selectionBusy, setSelectionBusy] = useState(false);
   const [storyFilter, setStoryFilter] = useState("all");
   const [storyAnalysisBusy, setStoryAnalysisBusy] = useState(false);
   const [storyAnalysisMessage, setStoryAnalysisMessage] = useState("");
@@ -69,6 +73,38 @@ export default function App() {
     finally { setStoryResearchBusy(false); }
   }
 
+  function recommendStories() {
+    const candidates = stories.filter(story => story.relevance === "relevant" || story.relevance === "review");
+    const score = story => {
+      const age = story.published_at ? Math.max(0, (Date.now() - Date.parse(story.published_at)) / 86400000) : 30;
+      let fullArticles = 0;
+      try { fullArticles = JSON.parse(story.evidence_json || "[]").filter(item => item.fetched).length; } catch {}
+      return (story.relevance === "relevant" ? 12 : 4)
+        + Number(story.importance || 0) * 3
+        + Math.min(4, Number(story.source_count || 0) - 1) * 2
+        + Math.min(2, fullArticles)
+        + Math.max(0, 5 - age / 2);
+    };
+    const chosen = candidates.sort((a,b) => score(b)-score(a)).slice(0,5).map(story => story.id);
+    setSelectedStoryIds(chosen);
+    setSelectionMessage("Recommended " + chosen.length + " stories using relevance, priority, source count, article retrieval and recency. This is an editorial shortlist, not fact verification.");
+  }
+  async function createProjectFromSelection() {
+    if (!selectedStoryIds.length) return;
+    setSelectionBusy(true); setSelectionMessage("");
+    try {
+      const date = new Date().toISOString().slice(0,10);
+      const project = await window.studio.createProjectFromStories({
+        title: "CS2 Recap — " + date,
+        storyIds: selectedStoryIds
+      });
+      await refresh();
+      await openProject(project);
+      setSelectionMessage("Created a recap project with " + selectedStoryIds.length + " selected stories.");
+    } catch (err) { setSelectionMessage(err.message || "Could not create recap project."); }
+    finally { setSelectionBusy(false); }
+  }
+
   async function saveAutomationSettings(event) {
     event.preventDefault(); setAutomationMessage("");
     try {
@@ -96,6 +132,7 @@ export default function App() {
       const fullProject = await window.studio.getProject(project.id);
       if (!fullProject) throw new Error("Project could not be found in the local database.");
       setSelectedProject(fullProject);
+      setProjectStories(await window.studio.listProjectStories(project.id));
       setPage("Project Workspace");
     } catch (err) { window.alert(err.message || "Could not open project."); }
   }
@@ -164,16 +201,18 @@ export default function App() {
           {page === "Project Workspace" && selectedProject && <div className="project-workspace">
             <button className="text-button back-button" onClick={() => setPage("Projects")}>← Back to projects</button>
             <div className="panel project-hero"><div className="project-hero-icon"><FileVideo2 size={25} /></div><div className="project-hero-copy"><div className="modal-kicker">PROJECT WORKSPACE · #{selectedProject.id}</div><h2>{selectedProject.title}</h2><p>Created {new Date(selectedProject.created_at.replace(" ", "T") + "Z").toLocaleString()}</p></div><span className="project-status">{selectedProject.status}</span></div>
+            <div className="panel workspace-section project-stories-section"><div className="panel-heading"><div><h2>Selected recap stories</h2><p>Stories attached to this project for the next scripting stage.</p></div><span className="tag">{projectStories.length} SELECTED</span></div>
+              {projectStories.length ? <div className="project-story-list">{projectStories.map((story,index) => <div className="project-story-item" key={story.id}><span className="project-story-rank">{String(index+1).padStart(2,"0")}</span><div><b>{story.title}</b><small>{story.category} · Priority {story.importance}/5 · {story.source_count} source(s) · {story.research_status || "not researched"}</small></div></div>)}</div> : <p className="project-story-empty">No stories attached to this project yet.</p>}</div>
             <div className="project-workspace-grid"><div className="panel workspace-section"><div className="panel-heading"><div><h2>Project overview</h2><p>Workspace information</p></div></div><div className="detail-line"><span>Content type</span><b>{selectedProject.content_type}</b></div><div className="detail-line"><span>Project status</span><b>{selectedProject.status}</b></div><div className="detail-line"><span>Last updated</span><b>{new Date(selectedProject.updated_at.replace(" ", "T") + "Z").toLocaleString()}</b></div></div><div className="panel workspace-section"><div className="panel-heading"><div><h2>Production stages</h2><p>Project-specific workflow will appear here</p></div><span className="tag">NOT STARTED</span></div><PipelineStep number="01" title="Collect match sources" detail="News, match links, teams and players" /><PipelineStep number="02" title="Add footage & demo" detail="Owned or licensed media only" /><PipelineStep number="03" title="Build recap" detail="Verified facts, Myanmar script and voice" /><PipelineStep number="04" title="Review & render" detail="Approve before publishing" last /></div></div>
           </div>}
 
           {page === "Stories" && <div className="panel full-panel source-panel">
-            <div className="panel-heading"><div><h2>Collected story inbox</h2><p>Local triage checks CS2 relevance and priority. Uncertain items stay in Review.</p></div><div className="story-toolbar"><button className="secondary-button" onClick={refresh}>Refresh</button><button className="secondary-button" disabled={storyResearchBusy || !stories.length} onClick={researchStories}>{storyResearchBusy ? "Researching…" : "Research evidence"}</button><button className="primary-button small" disabled={storyAnalysisBusy || !stories.length} onClick={analyzeStories}>{storyAnalysisBusy ? "Analyzing…" : "Analyze stories"}</button></div></div>
+            <div className="panel-heading"><div><h2>Collected story inbox</h2><p>Local triage checks CS2 relevance and priority. Uncertain items stay in Review.</p></div><div className="story-toolbar"><button className="secondary-button" onClick={recommendStories}>Recommend top 5</button><button className="primary-button small" disabled={!selectedStoryIds.length || selectionBusy} onClick={createProjectFromSelection}>{selectionBusy ? "Creating…" : "Create recap project ("+selectedStoryIds.length+")"}</button><button className="secondary-button" onClick={refresh}>Refresh</button><button className="secondary-button" disabled={storyResearchBusy || !stories.length} onClick={researchStories}>{storyResearchBusy ? "Researching…" : "Research evidence"}</button><button className="primary-button small" disabled={storyAnalysisBusy || !stories.length} onClick={analyzeStories}>{storyAnalysisBusy ? "Analyzing…" : "Analyze stories"}</button></div></div>
             <div className="source-summary"><div><b>{stories.length}</b><span>UNIQUE STORIES</span></div><div><b>{stories.filter(item => Number(item.source_count) > 1).length}</b><span>CROSS-SOURCE MATCHES</span></div><div><b>{stories.filter(item => item.relevance === "relevant").length}</b><span>CS2 RELEVANT</span></div><div><b>{stories.filter(item => item.relevance === "review" || item.relevance === "pending").length}</b><span>NEEDS REVIEW</span></div></div>
-            {storyAnalysisMessage && <p className="story-analysis-message">{storyAnalysisMessage}</p>}{storyResearchMessage && <p className="story-analysis-message">{storyResearchMessage}</p>}
+            {storyAnalysisMessage && <p className="story-analysis-message">{storyAnalysisMessage}</p>}{storyResearchMessage && <p className="story-analysis-message">{storyResearchMessage}</p>}{selectionMessage && <p className="story-analysis-message">{selectionMessage}</p>}
             <div className="story-filters">{[["all","All"],["relevant","CS2 relevant"],["review","Needs review"],["irrelevant","Filtered out"]].map(([value,label]) => <button key={value} className={storyFilter === value ? "story-filter active" : "story-filter"} onClick={() => setStoryFilter(value)}>{label}</button>)}</div>
             {stories.length === 0 ? <div className="empty-state"><div className="empty-icon"><FileVideo2 size={24} /></div><h3>No collected stories yet</h3><p>Run RSS collection from Settings or collect a feed from the Sources page.</p></div> :
-              <div className="source-list">{stories.filter(story => storyFilter === "all" || (storyFilter === "review" ? story.relevance === "review" || story.relevance === "pending" : story.relevance === storyFilter)).map(story => <div className="source-row story-row" key={story.id}><div className="source-symbol"><FileVideo2 size={17} /></div><div className="source-info"><div className="source-title"><b>{story.title}</b><span className="source-state active">{story.source_count} source{Number(story.source_count) === 1 ? "" : "s"}</span><span className={"story-state " + (story.relevance || "pending")}>{story.relevance || "pending"}</span></div><small>{story.category || "Unclassified"} · {story.published_at || "Publication date unavailable"} · {story.source_names || "Unknown source"}</small>{story.description && <p>{story.description.slice(0, 420)}{story.description.length > 420 ? "…" : ""}</p>}{story.research_summary && <p className="research-summary">{story.research_summary}</p>}
+              <div className="source-list">{stories.filter(story => storyFilter === "all" || (storyFilter === "review" ? story.relevance === "review" || story.relevance === "pending" : story.relevance === storyFilter)).map(story => <div className="source-row story-row" key={story.id}><label className="story-select"><input type="checkbox" checked={selectedStoryIds.includes(story.id)} disabled={story.relevance === "irrelevant"} onChange={event => setSelectedStoryIds(current => event.target.checked ? [...current,story.id] : current.filter(id => id !== story.id))} /><span>Select</span></label><div className="source-symbol"><FileVideo2 size={17} /></div><div className="source-info"><div className="source-title"><b>{story.title}</b><span className="source-state active">{story.source_count} source{Number(story.source_count) === 1 ? "" : "s"}</span><span className={"story-state " + (story.relevance || "pending")}>{story.relevance || "pending"}</span></div><small>{story.category || "Unclassified"} · {story.published_at || "Publication date unavailable"} · {story.source_names || "Unknown source"}</small>{story.description && <p>{story.description.slice(0, 420)}{story.description.length > 420 ? "…" : ""}</p>}{story.research_summary && <p className="research-summary">{story.research_summary}</p>}
                   <StoryEvidence evidenceJson={story.evidence_json} />{story.claims_json && <div className="story-claims">{(() => { try { const claims = JSON.parse(story.claims_json); return claims.length ? claims.map((claim, index) => <span key={index}>Possible score: {claim.value} · {claim.source_count} article domain(s)</span>) : null; } catch { return null; } })()}</div>}<div className="story-meta"><span>Priority {story.importance || "—"}/5</span><span>Confidence: {story.confidence || "—"}</span><span>Evidence: {story.research_status || "not researched"}</span><span>Signals: {(() => { try { return JSON.parse(story.matched_terms || "[]").slice(0,5).join(", ") || "none"; } catch { return "unavailable"; } })()}</span></div><small>{story.canonical_url}</small></div><div className="source-actions"><button className="icon-button" title="Open story" onClick={() => window.studio.openExternal(story.canonical_url)}><ExternalLink size={15} /></button></div></div>)}</div>}
           </div>}
           {page === "Sources" && <div className="panel full-panel source-panel">
