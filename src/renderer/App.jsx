@@ -36,6 +36,7 @@ export default function App() {
   const [videoSources,setVideoSources] = useState([]);
   const [videoSourceBusy,setVideoSourceBusy] = useState(false);
   const [videoSourceMessage,setVideoSourceMessage] = useState("");
+  const [momentProgress,setMomentProgress] = useState(null);
   const [visualBusy, setVisualBusy] = useState(false);
   const [visualMessage, setVisualMessage] = useState("");
   const [renderBusy, setRenderBusy] = useState(false);
@@ -91,7 +92,8 @@ export default function App() {
     window.studio.getAutomationSettings().then(setAutomationSettings).catch(err => setAutomationMessage(err.message || "Could not load automation settings."));
     window.studio.getYouTubeAuthStatus().then(setYoutubeAuth).catch(() => {});
     const stopUploadProgress = window.studio.onYouTubeUploadProgress(data => { setYoutubeUploadProgress(data); });
-    return stopUploadProgress;
+    const stopMomentProgress = window.studio.onMomentDiscoveryProgress(data => { setMomentProgress(data); });
+    return () => { stopUploadProgress(); stopMomentProgress(); };
   }, []);
 
   async function analyzeStories() {
@@ -570,7 +572,7 @@ export default function App() {
                 {autoProduceMessage && <p className="story-analysis-message">{autoProduceMessage}</p>}
                 <div className="video-source-discovery">
                   <div className="subtitle-heading"><div><b>CS2 Moment & Video Discovery</b><small>သတင်း RSS နဲ့ သီးခြားစီ Gameplay Clutch/Ace, Best Plays, Comebacks, WTF, Fails, Player Reactions နဲ့ Tournament Highlights တွေကို ရှာပြီး Project ထဲ အလိုအလျောက်ထည့်မယ်။</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching moments…" : "Find CS2 moments"}</button></div>
-                  {videoSourceMessage && <p className="story-analysis-message">{videoSourceMessage}</p>}
+                  {videoSourceMessage && <p className="story-analysis-message">{videoSourceMessage}</p>}{momentProgress && <p className="story-analysis-message">Gemini video analysis · {momentProgress.index}/{momentProgress.total} · {momentProgress.status==="completed" ? "ပြီးပြီ · "+Number(momentProgress.moments||0)+" moments" : momentProgress.status==="metadata_only" ? "Metadata fallback" : "Analyzing"} · {momentProgress.title}</p>}
                   {videoSources.length>0 && <div className="video-source-results">{videoSources.map(item=><div className="video-source-result" key={item.video_id}>{item.thumbnail_url && <img src={item.thumbnail_url} alt="" loading="lazy"/>}<div><b>{item.title}</b><small>{item.content_type||item.story_title} · {item.channel_title} · {Number(item.view_count||0).toLocaleString()} views · {Math.round(Number(item.duration_seconds||0))}s · discovery score {Number(item.moment_score||0)}</small><small>{item.description}</small><button className="text-button" onClick={()=>window.studio.openExternal(item.url)}>Open source ↗</button></div></div>)}</div>}
                   <p className="narration-note">Moment search ကို 12 နာရီ Cache လုပ်ထားတယ်။ Search metadata ကိုသာ အသုံးပြုပြီး Video ကို မကြည့်ရသေးတဲ့အတွက် title/description ပြင်ပက gameplay အဖြစ်အပျက်တွေကို Script က မခန့်မှန်းစေရ။ အမှန်တကယ် play sequence၊ timestamp နဲ့ player action သိဖို့ နောက်အဆင့်မှာ clip analysis ထပ်ချိတ်ရမယ်။</p>
                 </div>
