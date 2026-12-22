@@ -532,6 +532,44 @@ function saveYouTubeRefreshToken(token) {
   db.prepare("INSERT INTO app_settings(key,value) VALUES('youtube_refresh_token_enc',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(encrypted.toString("base64"));
 }
 
+function saveYouTubeSecret(key, value) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable; refusing to save YouTube upload state.");
+  const encrypted = safeStorage.encryptString(String(value));
+  db.prepare("INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, encrypted.toString("base64"));
+}
+function readYouTubeSecret(key) {
+  const row = db.prepare("SELECT value FROM app_settings WHERE key=?").get(key);
+  if (!row?.value) return "";
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable; cannot read saved YouTube credentials.");
+  return safeStorage.decryptString(Buffer.from(row.value, "base64"));
+}
+function deleteYouTubeSecret(key) { db.prepare("DELETE FROM app_settings WHERE key=?").run(key); }
+function youtubeRequest(url, options = {}, body = null) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const client = target.protocol === "https:" ? https : http;
+    const req = client.request(target, { method: options.method || "GET", headers: options.headers || {}, timeout: 120000 }, res => {
+      const chunks = []; let size = 0;
+      res.on("data", chunk => { size += chunk.length; if (size > 2 * 1024 * 1024) { req.destroy(new Error("YouTube API response exceeded 2 MB.")); return; } chunks.push(chunk); });
+      res.on("end", () => resolve({ status:res.statusCode || 0, headers:res.headers, body:Buffer.concat(chunks).toString("utf8") }));
+    });
+    req.on("timeout", () => req.destroy(new Error("YouTube upload request timed out.")));
+    req.on("error", reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+async function getYouTubeAccessToken() {
+  const refreshToken = readYouTubeRefreshToken();
+  if (!refreshToken) throw new Error("Connect a YouTube account before uploading.");
+  const tokens = await googleTokenRequest({ refresh_token:refreshToken, client_id:String(process.env.GOOGLE_CLIENT_ID||"").trim(), client_secret:String(process.env.GOOGLE_CLIENT_SECRET||"").trim(), grant_type:"refresh_token" });
+  if (!tokens.access_token) throw new Error("Google did not return an access token.");
+  return tokens.access_token;
+}
+function emitYouTubeProgress(projectId, progress) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("youtube:upload:progress", { projectId, ...progress });
+}
+
 function initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
@@ -754,6 +792,72 @@ app.whenReady().then(() => {
       saveYouTubeRefreshToken(tokens.refresh_token);
       return {connected:true};
     } finally {if(timer)clearTimeout(timer);try{server.close();}catch{}}
+  });
+  ipcMain.handle("projects:youtube:upload", async (_event, projectId) => {
+    const id = Number(projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable; upload cannot safely save resumable state.");
+    const script = db.prepare("SELECT video_path FROM project_scripts WHERE project_id=?").get(id);
+    const videoPath = String(script?.video_path || "");
+    if (!videoPath || !fs.existsSync(videoPath)) throw new Error("Render the Long Recap MP4 before uploading.");
+    const qcRow = db.prepare("SELECT checks_json,approved_video_path,approved_at FROM project_qc WHERE project_id=?").get(id);
+    let checks = {}; try { checks = JSON.parse(qcRow?.checks_json || "{}"); } catch {}
+    const required = ["facts","narration","subtitles","visuals","rights","full_playback"];
+    if (!qcRow?.approved_at || qcRow.approved_video_path !== videoPath || required.some(key => checks[key] !== true)) throw new Error("Upload blocked: approve the current MP4 and complete all six QC checks first.");
+    const metadata = db.prepare("SELECT * FROM project_publish WHERE project_id=?").get(id);
+    if (!metadata?.video_title || !String(metadata.video_title).trim()) throw new Error("Save the YouTube title and metadata before uploading.");
+    const privacy = ["private","unlisted"].includes(metadata.privacy_status) ? metadata.privacy_status : "private";
+    const stat = fs.statSync(videoPath);
+    if (!stat.isFile() || stat.size < 1) throw new Error("The approved MP4 file is empty or unavailable.");
+    const accessToken = await getYouTubeAccessToken();
+    const sessionKey = "youtube_upload_session_" + id;
+    let sessionUrl = readYouTubeSecret(sessionKey);
+    const mimeType = "video/mp4";
+    if (!sessionUrl) {
+      const tags = (() => { try { const value=JSON.parse(metadata.tags_json||"[]"); return Array.isArray(value)?value.slice(0,30):[]; } catch { return []; } })();
+      const payload = JSON.stringify({ snippet:{title:String(metadata.video_title).slice(0,100),description:String(metadata.description||"").slice(0,5000),tags}, status:{privacyStatus:privacy} });
+      const started = await youtubeRequest("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+        method:"POST", headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json; charset=UTF-8","Content-Length":String(Buffer.byteLength(payload)),"X-Upload-Content-Type":mimeType,"X-Upload-Content-Length":String(stat.size)}
+      }, payload);
+      if (started.status < 200 || started.status >= 300 || !started.headers.location) throw new Error("Could not start YouTube resumable upload (HTTP "+started.status+"): "+String(started.body||"").slice(0,700));
+      sessionUrl = String(started.headers.location);
+      if (!/^https:\/\/www\.googleapis\.com\/upload\/youtube\/v3\/videos\?/.test(sessionUrl)) throw new Error("Google returned an unexpected upload session URL; upload stopped for safety.");
+      saveYouTubeSecret(sessionKey, sessionUrl);
+    }
+    let offset = 0;
+    const chunkSize = 8 * 1024 * 1024;
+    const fd = fs.openSync(videoPath, "r");
+    try {
+      while (offset < stat.size) {
+        const length = Math.min(chunkSize, stat.size-offset);
+        const chunk = Buffer.allocUnsafe(length);
+        const bytesRead = fs.readSync(fd, chunk, 0, length, offset);
+        if (bytesRead !== length) throw new Error("Could not read the next MP4 upload chunk.");
+        let response, lastError;
+        for (let attempt=0; attempt<5; attempt++) {
+          try {
+            response = await youtubeRequest(sessionUrl, {method:"PUT",headers:{Authorization:"Bearer "+accessToken,"Content-Type":mimeType,"Content-Length":String(length),"Content-Range":"bytes "+offset+"-"+(offset+length-1)+"/"+stat.size}}, chunk);
+            if (response.status === 308 || (response.status >= 200 && response.status < 300)) break;
+            if (response.status === 401) throw new Error("YouTube access token expired or was rejected. Retry the upload.");
+            if (response.status >= 500 || response.status === 429) throw new Error("Temporary YouTube upload error HTTP "+response.status);
+            throw new Error("YouTube upload failed HTTP "+response.status+": "+String(response.body||"").slice(0,700));
+          } catch (error) { lastError=error; if (attempt===4) throw error; await new Promise(resolve=>setTimeout(resolve,Math.min(1000*(2**attempt),8000))); }
+        }
+        if (!response) throw lastError || new Error("Upload chunk failed.");
+        if (response.status >= 200 && response.status < 300) {
+          let uploaded; try { uploaded=JSON.parse(response.body); } catch { throw new Error("YouTube returned an unreadable completion response; upload state retained for retry."); }
+          if (!uploaded?.id) throw new Error("YouTube response did not include a video ID; upload state retained.");
+          deleteYouTubeSecret(sessionKey);
+          db.prepare("INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run("youtube_uploaded_video_"+id,JSON.stringify({id:uploaded.id,url:"https://www.youtube.com/watch?v="+uploaded.id,uploaded_at:new Date().toISOString(),video_path:videoPath}));
+          emitYouTubeProgress(id,{percent:100,uploadedBytes:stat.size,totalBytes:stat.size,complete:true,videoId:uploaded.id});
+          return {uploaded:true,videoId:uploaded.id,url:"https://www.youtube.com/watch?v="+uploaded.id,privacy_status:privacy};
+        }
+        const range = String(response.headers.range||"").match(/bytes=0-(\d+)/i);
+        offset = range ? Number(range[1])+1 : offset+length;
+        emitYouTubeProgress(id,{percent:Math.min(99,Math.floor(offset/stat.size*100)),uploadedBytes:offset,totalBytes:stat.size,complete:false});
+      }
+    } finally { fs.closeSync(fd); }
+    throw new Error("YouTube upload session ended without a completed video response. Retry to resume.");
   });
   ipcMain.handle("youtube:auth:disconnect", () => {
     db.prepare("DELETE FROM app_settings WHERE key='youtube_refresh_token_enc'").run();
