@@ -1077,7 +1077,7 @@ app.whenReady().then(() => {
       filterParts.push(visuals.map((visual, index) => "[v" + index + "]").join("") + "concat=n=" + visuals.length + ":v=1:a=0[base]");
       filterParts.push("[base]subtitles=filename=subtitles.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=0,MarginV=48'[vout]");
       args.push("-filter_complex", filterParts.join(";"), "-map", "[vout]", "-map", visuals.length + ":a:0", "-shortest",
-        "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-threads", "4", "-crf", "24", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-threads", "4", "-crf", "24", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", outputPath);
       await runChildProcess(ffmpeg, args, { cwd: tempDir, timeoutMs: 4 * 60 * 60 * 1000 });
       if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("FFmpeg did not produce a valid MP4 file.");
