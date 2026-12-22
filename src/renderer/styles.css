@@ -178,3 +178,9 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .story-state.irrelevant{border-color:#553b3b;background:#2a1d20;color:#d99a9a}
 .story-meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:7px;color:#8b98a8;font-size:8px}
 .story-meta span{border:1px solid #2b3440;border-radius:4px;padding:4px 6px;background:#111821}
+
+/* Cross-source evidence triage */
+.research-summary{margin:8px 0 2px!important;padding:8px 10px;border-left:2px solid #a8793f;background:#1b1b1a;color:#c6b9a4!important;font-size:9px!important;line-height:1.5}
+.story-state.conflict{border-color:#754444;background:#321e21;color:#f0a3a3}
+.story-state.multi_source_unverified{border-color:#53617a;background:#1c2737;color:#a9c5e9}
+.story-state.single_source,.story-state.needs_sources{border-color:#66502e;background:#302619;color:#e6b66e}
