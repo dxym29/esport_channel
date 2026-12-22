@@ -680,7 +680,7 @@ async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId
   if(!item||item.youtube_license!=="creativeCommon"||item.rights_verified!==true)throw new Error("Video is not verified as Creative Commons by YouTube.");
   const start=Number(moment?.start_seconds),end=Number(moment?.end_seconds);
   const length=end-start;
-  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||length<6||length>45)throw new Error("Moment duration must be between 6 and 45 seconds.");
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||length<6||length>30)throw new Error("Moment duration must be between 6 and 30 seconds.");
   if(Number(item.duration_seconds)>0&&end>Number(item.duration_seconds)+1)throw new Error("Moment timestamp exceeds the source video duration.");
   const videoDir=path.join(app.getPath("userData"),"media","project-"+projectId,"visuals");
   fs.mkdirSync(videoDir,{recursive:true});
@@ -1651,13 +1651,18 @@ app.whenReady().then(() => {
     let clipsDownloaded=0,clipsReused=0,clipDownloadFailed=0,unlicensedCandidates=unique.filter(item=>item.analysis&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length&&!item.rights_verified).length;
     const clipCandidates=unique.filter(item=>item.project_selected&&item.story_id&&item.analysis&&item.rights_verified&&Array.isArray(item.analysis.moments));
     const clipJobs=[];
+    let plannedClipSeconds=0;
     for(const item of clipCandidates){
       const eligible=(item.analysis.moments||[]).filter(moment=>{
         const seconds=Number(moment.end_seconds)-Number(moment.start_seconds);
-        return ["high","medium"].includes(String(moment.confidence||"").toLowerCase())&&Number.isFinite(seconds)&&seconds>=6&&seconds<=45;
+        return ["high","medium"].includes(String(moment.confidence||"").toLowerCase())&&Number.isFinite(seconds)&&seconds>=6&&seconds<=30;
       }).sort((a,b)=>({high:2,medium:1}[String(b.confidence||"").toLowerCase()]||0)-({high:2,medium:1}[String(a.confidence||"").toLowerCase()]||0)||((Number(b.end_seconds)-Number(b.start_seconds))-(Number(a.end_seconds)-Number(a.start_seconds))));
-      for(const moment of eligible.slice(0,2))if(clipJobs.length<8)clipJobs.push({item,moment});
-      if(clipJobs.length>=8)break;
+      for(const moment of eligible){
+        const seconds=Number(moment.end_seconds)-Number(moment.start_seconds);
+        if(clipJobs.length<6&&plannedClipSeconds+seconds<=120){clipJobs.push({item,moment});plannedClipSeconds+=seconds;}
+        if(clipJobs.length>=6||plannedClipSeconds>=120)break;
+      }
+      if(clipJobs.length>=6||plannedClipSeconds>=120)break;
     }
     if(clipJobs.length){
       try{
