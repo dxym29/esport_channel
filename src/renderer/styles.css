@@ -217,3 +217,14 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .project-story-item b{font-size:10px;color:#e2e8f0}
 .project-story-item small{font-size:8px;color:#8c98a8;margin-top:4px}
 .project-story-empty{font-size:10px;color:#8994a2}
+
+/* Myanmar recap script editor */
+.script-workspace{min-height:0}
+.script-actions{display:flex;gap:7px;flex-wrap:wrap}
+.script-editor{width:100%;min-height:330px;resize:vertical;background:#0d131b;border:1px solid #35404d;border-radius:7px;padding:14px;color:#dce4ed;font:12px/1.8 "Noto Sans Myanmar","Myanmar Text",sans-serif;white-space:pre-wrap}
+.script-editor:focus{outline:1px solid #a8793f;border-color:#a8793f}
+.script-source-list{display:grid;gap:7px;margin-top:13px;padding:11px;border:1px solid #293340;border-radius:6px;background:#111821}
+.script-source-list>b{font-size:9px;color:#d7ad70}
+.script-source-list>div{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:9px;color:#9eabba}
+.script-source-list small{font-size:9px;color:#7f8a99}
+.script-disclaimer{margin:10px 0 0;color:#d6b782;font-size:9px;line-height:1.6}
