@@ -29,6 +29,33 @@ Default model: `gemini-3.8-flash`. You can change it with `GEMINI_MODEL`. If a r
 
 The Gemini API call is made directly from the Electron main process over HTTPS. The API key is sent in the request header and is not stored in the SQLite database or renderer UI. API usage may incur charges or be subject to free-tier limits under your Google AI Studio account; check your account's current usage and billing before repeated generation.
 
+## Local Myanmar narration (Nara Mini v1)
+
+The project workspace includes an offline CPU narration stage using [Nara Mini v1](https://huggingface.co/YeeNyunn/nara-mini-v1), an Apache-2.0 Burmese/English TTS model with four preset voices (Shoon, Thazin, Ko Banyar, Htet Myat). Audio is generated locally as 24 kHz mono WAV; no narration text is sent to a cloud TTS API. First-time setup downloads the model and Python dependencies once.
+
+1. Install Python 3.10 or newer. The app calls `python` by default; set `NARA_PYTHON` in `.env` to the full path of another Python executable if needed.
+2. Install the Hugging Face CLI:
+   ```powershell
+   python -m pip install -U huggingface_hub
+   ```
+3. Download Nara Mini v1 into the app's local model directory:
+   ```powershell
+   $model = "$env:APPDATA\cs2-recap-studio\models\nara-mini-v1"
+   hf download YeeNyunn/nara-mini-v1 --local-dir $model
+   ```
+4. Install its inference dependencies:
+   ```powershell
+   python -m pip install -r "$env:APPDATA\cs2-recap-studio\models\nara-mini-v1\requirements.txt"
+   ```
+5. In the app, open a project with a saved Myanmar script, select a voice, and click **Generate WAV narration**. Choose an output file when prompted; use **Play / Open WAV** to listen in the Windows default audio player.
+
+Optional `.env` settings:
+- `NARA_PYTHON`: Python executable (default: `python`).
+- `NARA_MODEL_DIR`: model directory (default: `%APPDATA%/cs2-recap-studio/models/nara-mini-v1`).
+- `NARA_CPU_THREADS`: CPU threads (default: 4; capped at 4 to avoid overwhelming the i5-8265U).
+
+If Python 3.14 cannot install one of the model's dependencies, install Python 3.12 and set `NARA_PYTHON` to its full executable path, then install the requirements with that same interpreter. Actual speed and pronunciation depend on the PC and text; listen to the generated WAV and correct names/numbers before video production. The model's pronunciation/prosody can vary, especially with mixed Burmese/English text. Preserve the model's Apache-2.0 LICENSE and NOTICE if redistributing its weights or derivatives.
+
 ## Current foundation
 
 - Electron main process with isolated renderer and preload bridge
