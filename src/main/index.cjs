@@ -174,10 +174,10 @@ function buildEstimatedSrt(scriptText) {
   let cursor = 0;
   return chunks.map((line,index) => {
     const duration = Math.max(2.2, Math.min(8, [...line].length / 12));
-    const entry = (index+1) + "\\n" + formatSrtTime(cursor) + " --> " + formatSrtTime(cursor+duration) + "\\n" + line;
+    const entry = (index+1) + "\n" + formatSrtTime(cursor) + " --> " + formatSrtTime(cursor+duration) + "\n" + line;
     cursor += duration + 0.25;
     return entry;
-  }).join("\\n\\n");
+  }).join("\n\n");
 }
 
 function initializeDatabase() {
@@ -374,7 +374,7 @@ app.whenReady().then(() => {
         context ? "ရင်းမြစ်တွင် ဖော်ပြထားသည်မှာ — " + context : "ဒီသတင်းအတွက် ဖတ်ရှုနိုင်သော အကြောင်းအရာအပြည့်အစုံ မရရှိသေးပါ။ ခေါင်းစဉ်ကိုသာ အခြေခံပြီး အသေးစိတ်အချက်အလက် မဖြည့်စွက်ပါနှင့်။",
         note,
         "ရင်းမြစ်: " + (sourceNames.join(", ") || "မသိရှိရသေး") + " · ချိတ်ဆက်ထားသော ရင်းမြစ် " + Number(story.source_count || 0) + " ခု"
-      ].join("\\n");
+      ].join("\n");
     });
     const script = [
       "CS2 RECAP — " + project.title,
@@ -383,11 +383,11 @@ app.whenReady().then(() => {
       "အဖွင့်",
       "မင်္ဂလာပါ။ ဒီနေ့ CS2 သတင်းအနှစ်ချုပ်မှာ ရရှိထားတဲ့ ရင်းမြစ်တွေထဲက သတင်းတွေကို စုစည်းတင်ဆက်ပေးသွားမှာ ဖြစ်ပါတယ်။ အတည်မပြုရသေးတဲ့ အချက်တွေကိုလည်း သီးခြားဖော်ပြထားပါတယ်။",
       "",
-      blocks.join("\\n\\n"),
+      blocks.join("\n\n"),
       "",
       "အပိတ်",
       "ဒီနေ့အတွက် CS2 သတင်းအနှစ်ချုပ်ကတော့ ဒီလောက်ပါပဲ။ သတင်းတစ်ခုချင်းစီရဲ့ မူရင်းရင်းမြစ်နဲ့ အချက်အလက်တွေကို ထပ်မံစစ်ဆေးပြီးမှ နောက်ဆုံးဗီဒီယိုမှာ အသုံးပြုပါမယ်။ ကြည့်ရှုပေးတဲ့အတွက် ကျေးဇူးတင်ပါတယ်။"
-    ].join("\\n");
+    ].join("\n");
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,sources_json,generated_at,updated_at)
       VALUES (?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
       ON CONFLICT(project_id) DO UPDATE SET script_text=excluded.script_text,sources_json=excluded.sources_json,
@@ -406,7 +406,7 @@ app.whenReady().then(() => {
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,subtitle_srt) VALUES (?,?,?)
       ON CONFLICT(project_id) DO UPDATE SET subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
       .run(projectId,scriptText,subtitleSrt);
-    return { subtitle_srt:subtitleSrt, cue_count:subtitleSrt.split(/\\n\\n/).length };
+    return { subtitle_srt:subtitleSrt, cue_count:subtitleSrt.split(/\n\n/).length };
   });
   ipcMain.handle("projects:subtitles:export", async (_event, payload) => {
     const projectId = Number(payload?.projectId);
@@ -420,7 +420,7 @@ app.whenReady().then(() => {
       filters:[{name:"SubRip subtitles",extensions:["srt"]}]
     });
     if (result.canceled || !result.filePath) return { canceled:true };
-    fs.writeFileSync(result.filePath, subtitleSrt.replace(/\\n/g,"\r\n"), "utf8");
+    fs.writeFileSync(result.filePath, subtitleSrt.replace(/\n/g,"\r\n"), "utf8");
     return { canceled:false, filePath:result.filePath };
   });
   ipcMain.handle("projects:script:save", (_event, payload) => {
