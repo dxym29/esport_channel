@@ -594,6 +594,14 @@ function initializeDatabase() {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS project_qc (
+      project_id INTEGER PRIMARY KEY,
+      checks_json TEXT NOT NULL DEFAULT '{}',
+      approved_video_path TEXT NOT NULL DEFAULT '',
+      approved_at TEXT,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS project_visuals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       project_id INTEGER NOT NULL,
@@ -937,6 +945,43 @@ app.whenReady().then(() => {
     if (result.canceled || !result.filePath) return { canceled:true };
     fs.writeFileSync(result.filePath, subtitleSrt.replace(/\n/g,"\r\n"), "utf8");
     return { canceled:false, filePath:result.filePath };
+  });
+  ipcMain.handle("projects:qc:get", (_event, projectId) => {
+    const id = Number(projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    const row = db.prepare("SELECT * FROM project_qc WHERE project_id=?").get(id);
+    const script = db.prepare("SELECT video_path FROM project_scripts WHERE project_id=?").get(id);
+    let checks = {};
+    try { checks = JSON.parse(row?.checks_json || "{}"); } catch {}
+    const currentVideo = String(script?.video_path || "");
+    const approved = Boolean(row?.approved_at && row?.approved_video_path && row.approved_video_path === currentVideo && fs.existsSync(currentVideo));
+    return { checks, approved, approved_at: approved ? row.approved_at : null, video_path: currentVideo };
+  });
+  ipcMain.handle("projects:qc:save", (_event, payload) => {
+    const id = Number(payload?.projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    const allowed = ["facts","narration","subtitles","visuals","rights","full_playback"];
+    const input = payload?.checks && typeof payload.checks === "object" ? payload.checks : {};
+    const checks = Object.fromEntries(allowed.map(key => [key, input[key] === true]));
+    db.prepare(`INSERT INTO project_qc (project_id,checks_json,approved_video_path,approved_at,updated_at) VALUES (?,?, '',NULL,CURRENT_TIMESTAMP)
+      ON CONFLICT(project_id) DO UPDATE SET checks_json=excluded.checks_json,approved_video_path='',approved_at=NULL,updated_at=CURRENT_TIMESTAMP`).run(id,JSON.stringify(checks));
+    return { checks, approved:false };
+  });
+  ipcMain.handle("projects:qc:approve", (_event, projectId) => {
+    const id = Number(projectId);
+    if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
+    const script = db.prepare("SELECT video_path FROM project_scripts WHERE project_id=?").get(id);
+    const videoPath = String(script?.video_path || "");
+    if (!videoPath || !fs.existsSync(videoPath)) throw new Error("Render the final MP4 before approving it.");
+    const row = db.prepare("SELECT checks_json FROM project_qc WHERE project_id=?").get(id);
+    let checks = {};
+    try { checks = JSON.parse(row?.checks_json || "{}"); } catch {}
+    const required = ["facts","narration","subtitles","visuals","rights","full_playback"];
+    const missing = required.filter(key => checks[key] !== true);
+    if (missing.length) throw new Error("Complete every QC checklist item before approval.");
+    db.prepare(`INSERT INTO project_qc (project_id,checks_json,approved_video_path,approved_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+      ON CONFLICT(project_id) DO UPDATE SET approved_video_path=excluded.approved_video_path,approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(id,JSON.stringify(checks),videoPath);
+    return { approved:true, approved_at:db.prepare("SELECT approved_at FROM project_qc WHERE project_id=?").get(id).approved_at, video_path:videoPath };
   });
   ipcMain.handle("projects:visuals:list", (_event, projectId) => {
     const id = Number(projectId);
