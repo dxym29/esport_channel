@@ -149,3 +149,16 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .feed-item a:hover{text-decoration:underline}
 .feed-item small{display:block;color:#788696;font-size:8px;margin-top:4px}
 .feed-item p{font-size:9px;line-height:1.5;color:#a1acb9;margin:6px 0 0}
+
+/* Automatic source collection controls */
+.automation-settings{max-width:850px;min-height:300px}
+.automation-toggle{display:flex;align-items:flex-start;gap:12px;padding:17px 0;border-top:1px solid #252d38;cursor:pointer}
+.automation-toggle input{width:16px;height:16px;margin:2px 0 0;accent-color:#e4a34e}
+.automation-toggle b,.automation-toggle small{display:block}
+.automation-toggle b{font-size:11px;color:#e0e6ed}
+.automation-toggle small{font-size:9px;color:#8792a1;margin-top:5px}
+.automation-field{display:grid;gap:8px;max-width:260px;margin:10px 0 18px;font-size:9px;letter-spacing:1px;color:#aeb8c5}
+.automation-field select{background:#0e131a;border:1px solid #384351;border-radius:6px;padding:10px;color:#e8edf4;font-size:11px}
+.automation-actions{display:flex;gap:9px;flex-wrap:wrap}
+.automation-message{font-size:10px;color:#a8c9b7;margin:14px 0 0}
+.automation-footnote{display:flex;align-items:center;gap:9px;margin-top:22px;padding:12px;border:1px solid #293b36;background:#17231f;border-radius:6px;color:#92b5a6;font-size:9px;line-height:1.5}
