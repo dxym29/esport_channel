@@ -134,6 +134,27 @@ function initializeDatabase() {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS story_candidates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      canonical_url TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      published_at TEXT NOT NULL DEFAULT '',
+      first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS story_candidate_sources (
+      candidate_id INTEGER NOT NULL,
+      source_id INTEGER NOT NULL,
+      source_item_id INTEGER,
+      source_name TEXT NOT NULL,
+      source_url TEXT NOT NULL,
+      linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(candidate_id, source_id),
+      FOREIGN KEY(candidate_id) REFERENCES story_candidates(id) ON DELETE CASCADE,
+      FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE,
+      FOREIGN KEY(source_item_id) REFERENCES source_items(id) ON DELETE SET NULL
+    );
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS automation_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, stage TEXT NOT NULL, status TEXT NOT NULL,
@@ -167,6 +188,12 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("sources:list", () => db.prepare("SELECT * FROM sources ORDER BY updated_at DESC, id DESC").all());
 
+  ipcMain.handle("stories:list", () => db.prepare(`
+    SELECT c.*, COUNT(DISTINCT cs.source_id) AS source_count,
+      GROUP_CONCAT(DISTINCT cs.source_name) AS source_names
+    FROM story_candidates c LEFT JOIN story_candidate_sources cs ON cs.candidate_id=c.id
+    GROUP BY c.id ORDER BY COALESCE(c.published_at,c.last_seen_at) DESC,c.id DESC LIMIT 500
+  `).all());
   ipcMain.handle("sources:items", (_event, id) => {
     return db.prepare("SELECT * FROM source_items WHERE source_id=? ORDER BY COALESCE(published_at, collected_at) DESC, id DESC LIMIT 100").all(Number(id));
   });
@@ -185,7 +212,40 @@ app.whenReady().then(() => {
     const items = parseFeed(xml);
     if (!items.length) throw new Error("The feed was recognized, but no usable entries with links were found.");
     const insert = db.prepare("INSERT OR IGNORE INTO source_items (source_id,title,url,description,published_at) VALUES (?,?,?,?,?)");
-    const save = db.transaction(rows => { let added = 0; for (const item of rows) added += insert.run(Number(id), item.title.slice(0, 500), item.url.slice(0, 2000), item.description.slice(0, 12000), item.published_at.slice(0, 200)).changes; return added; });
+    const saveCandidate = db.prepare(`INSERT INTO story_candidates (canonical_url,title,description,published_at)
+      VALUES (?,?,?,?) ON CONFLICT(canonical_url) DO UPDATE SET
+      title=CASE WHEN length(excluded.title)>length(story_candidates.title) THEN excluded.title ELSE story_candidates.title END,
+      description=CASE WHEN length(excluded.description)>length(story_candidates.description) THEN excluded.description ELSE story_candidates.description END,
+      published_at=CASE WHEN story_candidates.published_at='' THEN excluded.published_at ELSE story_candidates.published_at END,
+      last_seen_at=CURRENT_TIMESTAMP`);
+    const findSourceItem = db.prepare("SELECT id FROM source_items WHERE source_id=? AND url=?");
+    const findCandidate = db.prepare("SELECT id FROM story_candidates WHERE canonical_url=?");
+    const linkCandidate = db.prepare(`INSERT INTO story_candidate_sources (candidate_id,source_id,source_item_id,source_name,source_url)
+      VALUES (?,?,?,?,?) ON CONFLICT(candidate_id,source_id) DO UPDATE SET
+      source_item_id=excluded.source_item_id,source_name=excluded.source_name,source_url=excluded.source_url`);
+    function canonicalizeUrl(raw) {
+      const parsed = new URL(raw);
+      parsed.hash = "";
+      for (const key of [...parsed.searchParams.keys()]) {
+        if (/^(utm_.*|fbclid|gclid|mc_cid|mc_eid|ref_src|ref_url)$/i.test(key)) parsed.searchParams.delete(key);
+      }
+      parsed.searchParams.sort();
+      if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\\/+$/, "");
+      return parsed.toString();
+    }
+    const save = db.transaction(rows => {
+      let added = 0;
+      for (const item of rows) {
+        const result = insert.run(Number(id), item.title.slice(0, 500), item.url.slice(0, 2000), item.description.slice(0, 12000), item.published_at.slice(0, 200));
+        added += result.changes;
+        const canonicalUrl = canonicalizeUrl(item.url);
+        saveCandidate.run(canonicalUrl, item.title.slice(0, 500), item.description.slice(0, 12000), item.published_at.slice(0, 200));
+        const candidate = findCandidate.get(canonicalUrl);
+        const sourceItem = findSourceItem.get(Number(id), item.url);
+        linkCandidate.run(candidate.id, Number(id), sourceItem?.id || null, source.name, source.url);
+      }
+      return added;
+    });
     const added = save(items);
     db.prepare("UPDATE sources SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(Number(id));
     return { source_id: Number(id), source_name: source.name, fetched: items.length, added, duplicates: items.length - added };
