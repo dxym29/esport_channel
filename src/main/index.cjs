@@ -1057,10 +1057,10 @@ app.whenReady().then(() => {
       const args = ["-hide_banner", "-y"];
       const fixedDuration = visuals.reduce((sum, visual) => sum + Math.max(0, Number(visual.duration_seconds || 0)), 0);
       const autoCount = visuals.filter(visual => !(Number(visual.duration_seconds || 0) > 0)).length;
-      if (fixedDuration >= duration || (autoCount === 0 && Math.abs(fixedDuration - duration) > 0.05)) {
-        if (fixedDuration > duration + 0.05) throw new Error("Custom timeline durations exceed the narration length. Shorten clips or use Auto duration.");
-      }
-      const autoDuration = autoCount ? Math.max(0, duration - fixedDuration) / autoCount : 0;
+      if (fixedDuration > duration + 0.05) throw new Error("Custom timeline durations exceed the narration length. Shorten clips or use Auto duration.");
+      if (autoCount === 0 && Math.abs(fixedDuration - duration) > 0.05) throw new Error("All timeline items have custom durations. Their total must match the narration length, or set one or more items to Auto.");
+      if (autoCount > 0 && fixedDuration >= duration - 0.05) throw new Error("Custom durations leave no time for the remaining Auto timeline items.");
+      const autoDuration = autoCount ? (duration - fixedDuration) / autoCount : 0;
       const segmentDurations = visuals.map(visual => Number(visual.duration_seconds || 0) > 0 ? Number(visual.duration_seconds) : autoDuration);
       if (segmentDurations.some(value => !Number.isFinite(value) || value < 0.1)) throw new Error("Timeline duration is too short. Increase custom durations or add more media.");
       const timelineDuration = segmentDurations.reduce((sum, value) => sum + value, 0);
