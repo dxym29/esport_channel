@@ -24,7 +24,10 @@ npm run start
 - React + Vite desktop UI
 - Local SQLite database stored in Electron's user data directory
 - Initial project creation and listing
-- Dashboard shell for the planned collection, analysis, narration, rendering, and review workflow
+- Persistent RSS / Atom source library with duplicate-safe local collection
+- Automatic RSS collection on app startup and at a configurable interval (default: 15 minutes); runs while the desktop app is open
+- Collection run history and per-source error logging
+- Dashboard shell for the planned analysis, narration, rendering, and review workflow
 
 ## Data location
 
@@ -36,4 +39,4 @@ The database is not stored in the repository folder.
 
 ## Important
 
-The current dashboard is a foundation, not a completed automated video pipeline. Source collection, CS2 demo parsing, AI scripting, Myanmar TTS, FFmpeg rendering, review, and YouTube publishing will be implemented as separate stages. Publishing must remain approval-gated.
+The current dashboard is a foundation, not a completed automated video pipeline. The first automation stage now collects active RSS / Atom sources automatically. CS2 demo parsing, cross-source research and fact checks, AI story selection, Myanmar scripting and TTS, FFmpeg rendering, the human QC queue, and YouTube publishing remain separate implementation stages. Publishing must remain approval-gated. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented yet.
