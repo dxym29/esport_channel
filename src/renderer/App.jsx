@@ -53,7 +53,13 @@ export default function App() {
     setAutomationBusy(true); setAutomationMessage("");
     try {
       const result = await window.studio.runCollectionNow();
-      setAutomationMessage(`Checked ${result.sources} feeds · ${result.added} new items · ${result.failed} failed.`);
+      if (result.skipped) {
+        setAutomationMessage(result.reason || "Collection is already running.");
+      } else {
+        const headline = `Attempted ${result.attempted} · Successful ${result.successful} · ${result.added} new items · Failed ${result.failed}.`;
+        const details = (result.failures || []).map(item => `${item.source_name}: ${item.error}`).join(" | ");
+        setAutomationMessage(details ? headline + " " + details : headline);
+      }
     } catch (err) { setAutomationMessage(err.message || "Collection failed."); }
     finally { setAutomationBusy(false); }
   }
