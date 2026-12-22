@@ -116,7 +116,7 @@ export default function App() {
             <div className="panel-heading"><div><h2>Source library</h2><p>Keep track of the references used for CS2 recaps. Saved locally on this PC.</p></div><button className="primary-button small" onClick={() => openSource()}><Plus size={15} /> Add source</button></div>
             <div className="source-summary"><div><b>{sources.length}</b><span>TOTAL SOURCES</span></div><div><b>{sources.filter(s => s.status === "active").length}</b><span>ACTIVE</span></div><div><b>{sources.filter(s => s.status === "paused").length}</b><span>PAUSED</span></div></div>
             {sources.length === 0 ? <div className="empty-state"><div className="empty-icon"><Radio size={24} /></div><h3>No sources added yet</h3><p>Add official tournament sites, news pages, YouTube links, or your own reference URLs.</p><button className="secondary-button" onClick={() => openSource()}><Plus size={15} /> Add your first source</button></div> :
-              <div className="source-list">{sources.map(source => <div className="source-row" key={source.id}><div className="source-symbol"><Radio size={17} /></div><div className="source-info"><div className="source-title"><b>{source.name}</b><span className={source.status === "active" ? "source-state active" : "source-state paused"}>{source.status}</span></div><small>{source.source_type}{source.url ? " · " + source.url : ""}</small>{source.notes && <p>{source.notes}</p>}</div><div className="source-actions">{source.url && <button className="icon-button" title="Open source" onClick={() => window.studio.openExternal(source.url)}><ExternalLink size={15} /></button>}<button className="icon-button" title={source.status === "active" ? "Edit / pause" : "Edit / activate"} onClick={() => openSource(source)}>{source.status === "active" ? <Pause size={15} /> : <Play size={15} />}</button><button className="icon-button" title="Edit source" onClick={() => openSource(source)}><Pencil size={15} /></button><button className="icon-button danger-button" title="Delete source" onClick={() => removeSource(source)}><Trash2 size={15} /></button></div></div>)}</div>}
+              <div className="source-list">{sources.map(source => <div className="source-row" key={source.id}><div className="source-symbol"><Radio size={17} /></div><div className="source-info"><div className="source-title"><b>{source.name}</b><span className={source.status === "active" ? "source-state active" : "source-state paused"}>{source.status}</span></div><small>{source.source_type}{source.url ? " · " + source.url : ""}</small>{source.notes && <p>{source.notes}</p>}</div><div className="source-actions"><SourceFeed source={source} />{source.url && <button className="icon-button" title="Open source" onClick={() => window.studio.openExternal(source.url)}><ExternalLink size={15} /></button>}<button className="icon-button" title={source.status === "active" ? "Edit / pause" : "Edit / activate"} onClick={() => openSource(source)}>{source.status === "active" ? <Pause size={15} /> : <Play size={15} />}</button><button className="icon-button" title="Edit source" onClick={() => openSource(source)}><Pencil size={15} /></button><button className="icon-button danger-button" title="Delete source" onClick={() => removeSource(source)}><Trash2 size={15} /></button></div></div>)}</div>}
           </div>}
 
           {page !== "Dashboard" && page !== "Projects" && page !== "Sources" && <div className="panel placeholder-panel"><div className="empty-icon"><Radio size={25} /></div><h2>{page} module</h2><p>This module will be added in its own implementation stage. Existing project and database foundations remain intact.</p></div>}
@@ -125,7 +125,7 @@ export default function App() {
       {showCreate && <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setShowCreate(false)}><form className="modal" onSubmit={createProject}><div className="modal-kicker">NEW WORKSPACE</div><h2>Create a recap project</h2><p>Start a workspace for a tournament, match, player story, or daily CS2 recap.</p><label htmlFor="project-title">PROJECT NAME</label><input id="project-title" autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. BLAST Premier — Daily Recap" /><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreate(false)}>Cancel</button><button className="primary-button" type="submit" disabled={!title.trim()}>Create project</button></div></form></div>}
       {sourceModal && <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setSourceModal(false)}><form className="modal source-modal" onSubmit={saveSource}><div className="modal-kicker">{sourceDraft.id ? "EDIT SOURCE" : "SOURCE LIBRARY"}</div><h2>{sourceDraft.id ? "Update source" : "Add a source"}</h2><p>Save a source reference. This does not automatically download or reuse its media.</p>
         <label htmlFor="source-name">SOURCE NAME</label><input id="source-name" autoFocus value={sourceDraft.name} onChange={e => setSourceDraft({ ...sourceDraft, name: e.target.value })} placeholder="e.g. HLTV" />
-        <label htmlFor="source-type">SOURCE TYPE</label><select id="source-type" value={sourceDraft.source_type} onChange={e => setSourceDraft({ ...sourceDraft, source_type: e.target.value })}><option>News</option><option>Tournament</option><option>Team / Player</option><option>YouTube / Video</option><option>Official Announcement</option><option>Community</option><option>Other</option></select>
+        <label htmlFor="source-type">SOURCE TYPE</label><select id="source-type" value={sourceDraft.source_type} onChange={e => setSourceDraft({ ...sourceDraft, source_type: e.target.value })}><option>News</option><option>Tournament</option><option>Team / Player</option><option>YouTube / Video</option><option>Official Announcement</option><option>RSS / Atom Feed</option><option>Community</option><option>Other</option></select>
         <label htmlFor="source-url">URL (OPTIONAL)</label><input id="source-url" value={sourceDraft.url} onChange={e => setSourceDraft({ ...sourceDraft, url: e.target.value })} placeholder="https://..." />
         <label htmlFor="source-notes">NOTES (OPTIONAL)</label><textarea id="source-notes" rows="3" value={sourceDraft.notes} onChange={e => setSourceDraft({ ...sourceDraft, notes: e.target.value })} placeholder="What information can be found here?" />
         <label htmlFor="source-status">STATUS</label><select id="source-status" value={sourceDraft.status} onChange={e => setSourceDraft({ ...sourceDraft, status: e.target.value })}><option value="active">Active</option><option value="paused">Paused</option></select>
@@ -134,6 +134,34 @@ export default function App() {
     </div>
   );
 }
-function Stat({ icon: Icon, label, value, note }) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><Icon size={17} /></div><div className="stat-value">{value}</div><div className="stat-note">{note}</div></div>; }
+
+function SourceFeed({ source }) {
+  const [busy, setBusy] = useState(false);
+  const [items, setItems] = useState(null);
+  const [message, setMessage] = useState("");
+  const supported = ["RSS / Atom Feed", "RSS", "Atom"].includes(source.source_type);
+  async function collect() {
+    setBusy(true); setMessage("");
+    try {
+      const result = await window.studio.collectSource(source.id);
+      const rows = await window.studio.listSourceItems(source.id);
+      setItems(rows);
+      setMessage(`+${result.added} new · ${result.duplicates} duplicates`);
+    } catch (err) { setMessage(err.message || "Feed collection failed."); }
+    finally { setBusy(false); }
+  }
+  async function loadItems() {
+    try { setItems(await window.studio.listSourceItems(source.id)); setMessage(""); }
+    catch (err) { setMessage(err.message || "Could not load feed items."); }
+  }
+  if (!supported) return null;
+  return <div className="feed-tools">
+    <button className="feed-button" disabled={busy || source.status !== "active" || !source.url} onClick={collect}>{busy ? "Collecting…" : "Collect feed"}</button>
+    <button className="feed-view-button" onClick={items === null ? loadItems : () => setItems(null)}>{items === null ? "Items" : "Hide"}</button>
+    {message && <small className="feed-message">{message}</small>}
+    {items !== null && <div className="feed-items">{items.length ? items.map(item => <div className="feed-item" key={item.id}><a href="#" onClick={e => { e.preventDefault(); window.studio.openExternal(item.url); }}>{item.title}</a><small>{item.published_at || item.collected_at}</small>{item.description && <p>{item.description}</p>}</div>) : <small>No collected items yet.</small>}</div>}
+  </div>;
+}
+\nfunction Stat({ icon: Icon, label, value, note }) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><Icon size={17} /></div><div className="stat-value">{value}</div><div className="stat-note">{note}</div></div>; }
 function PipelineStep({ number, title, detail, last }) { return <div className={last ? "pipeline-step last" : "pipeline-step"}><div className="step-number">{number}</div><div><b>{title}</b><small>{detail}</small></div><span className="step-state">NOT STARTED</span></div>; }
 function ProjectList({ projects, onOpen }) { return <div className="project-list">{projects.map(project => <div className="project-row" key={project.id}><div className="project-symbol"><FileVideo2 size={18} /></div><div className="project-info"><b>{project.title}</b><small>Created {new Date(project.created_at.replace(" ", "T") + "Z").toLocaleDateString()}</small></div><span className="project-status">{project.status}</span><button className="open-project-button" onClick={() => onOpen(project)}>Open project <span>↗</span></button></div>)}</div>; }
