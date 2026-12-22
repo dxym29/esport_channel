@@ -15,16 +15,16 @@ function decodeXml(value) {
 }
 function tagValue(block, names) {
   for (const name of names) {
-    const re = new RegExp("<(?:[\\w.-]+:)?"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?"+name+"\\s*>", "i");
+    const re = new RegExp("<(?:[\w.-]+:)?"+name+"(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w.-]+:)?"+name+"\s*>", "i");
     const match = block.match(re);
-    if (match) return decodeXml(match[1].replace(/<[^>]+>/g, " ").replace(/\\s+/g, " "));
+    if (match) return decodeXml(match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
   }
   return "";
 }
 function parseFeed(xml) {
-  const blocks = [...xml.matchAll(/<(item|entry)(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1\\s*>/gi)].map(m => m[0]);
+  const blocks = [...xml.matchAll(/<(item|entry)(?:\s[^>]*)?>[\s\S]*?<\/\\1\s*>/gi)].map(m => m[0]);
   return blocks.slice(0, 100).map(block => {
-    const atomLink = block.match(/<(?:[\\w.-]+:)?link\\b[^>]*href=["']([^"']+)["'][^>]*>/i);
+    const atomLink = block.match(/<(?:[\w.-]+:)?link\b[^>]*href=["']([^"']+)["'][^>]*>/i);
     const link = tagValue(block, ["link", "guid"]) || (atomLink ? decodeXml(atomLink[1]) : "");
     return {
       title: tagValue(block, ["title"]) || "Untitled item",
@@ -32,7 +32,7 @@ function parseFeed(xml) {
       description: tagValue(block, ["description", "summary", "content"]),
       published_at: tagValue(block, ["pubDate", "published", "updated", "date"])
     };
-  }).filter(item => item.url && /^https?:\\/\\//i.test(item.url));
+  }).filter(item => item.url && /^https?:\/\//i.test(item.url));
 }
 \nfunction initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
@@ -121,7 +121,7 @@ app.whenReady().then(() => {
     const contentType = response.headers.get("content-type") || "";
     const xml = await response.text();
     if (xml.length > 1500000) throw new Error("Feed is too large (maximum 1.5 MB).");
-    if (!/<(?:[\\w.-]+:)?(?:rss|feed|rdf:RDF)\\b/i.test(xml.slice(0, 5000))) throw new Error("This URL did not return a recognizable RSS or Atom feed.");
+    if (!/<(?:[\w.-]+:)?(?:rss|feed|rdf:RDF)\b/i.test(xml.slice(0, 5000))) throw new Error("This URL did not return a recognizable RSS or Atom feed.");
     const items = parseFeed(xml);
     if (!items.length) throw new Error("The feed was recognized, but no usable entries with links were found.");
     const insert = db.prepare("INSERT OR IGNORE INTO source_items (source_id,title,url,description,published_at) VALUES (?,?,?,?,?)");
