@@ -612,6 +612,8 @@ function initializeDatabase() {
   `);
   const visualColumns = new Set(db.prepare("PRAGMA table_info(project_visuals)").all().map(column => column.name));
   if (!visualColumns.has("media_type")) db.exec("ALTER TABLE project_visuals ADD COLUMN media_type TEXT NOT NULL DEFAULT 'image'");
+  if (!visualColumns.has("start_seconds")) db.exec("ALTER TABLE project_visuals ADD COLUMN start_seconds REAL NOT NULL DEFAULT 0");
+  if (!visualColumns.has("duration_seconds")) db.exec("ALTER TABLE project_visuals ADD COLUMN duration_seconds REAL NOT NULL DEFAULT 0");
   const scriptColumns = new Set(db.prepare("PRAGMA table_info(project_scripts)").all().map(column => column.name));
   if (!scriptColumns.has("subtitle_srt")) db.exec("ALTER TABLE project_scripts ADD COLUMN subtitle_srt TEXT NOT NULL DEFAULT ''");
   if (!scriptColumns.has("audio_path")) db.exec("ALTER TABLE project_scripts ADD COLUMN audio_path TEXT NOT NULL DEFAULT ''");
@@ -1007,6 +1009,18 @@ app.whenReady().then(() => {
     }
     return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(projectId);
   });
+  ipcMain.handle("projects:visuals:update-timing", (_event, payload) => {
+    const projectId = Number(payload?.projectId), visualId = Number(payload?.visualId);
+    const startSeconds = Number(payload?.startSeconds), durationSeconds = Number(payload?.durationSeconds);
+    if (!Number.isSafeInteger(projectId) || projectId < 1 || !Number.isSafeInteger(visualId) || visualId < 1) throw new Error("Invalid timeline item.");
+    if (!Number.isFinite(startSeconds) || startSeconds < 0 || startSeconds > 86400) throw new Error("Start time must be between 0 and 86400 seconds.");
+    if (!Number.isFinite(durationSeconds) || durationSeconds < 0 || durationSeconds > 86400) throw new Error("Duration must be 0 (auto) or between 0.1 and 86400 seconds.");
+    if (durationSeconds > 0 && durationSeconds < 0.1) throw new Error("Custom duration must be at least 0.1 seconds.");
+    const result = db.prepare("UPDATE project_visuals SET start_seconds=?,duration_seconds=? WHERE id=? AND project_id=?").run(startSeconds,durationSeconds,visualId,projectId);
+    if (!result.changes) throw new Error("Timeline item not found.");
+    db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(projectId);
+    return db.prepare("SELECT * FROM project_visuals WHERE id=? AND project_id=?").get(visualId,projectId);
+  });
   ipcMain.handle("projects:video:render", async (_event, payload) => {
     const projectId = Number(payload?.projectId);
     if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
@@ -1041,16 +1055,25 @@ app.whenReady().then(() => {
     try {
       fs.writeFileSync(path.join(tempDir, "subtitles.srt"), subtitleSrt.replace(/\r/g, ""), "utf8");
       const args = ["-hide_banner", "-y"];
-      const segmentDuration = duration / visuals.length;
-      const segmentDurations = visuals.map((visual, index) => index === visuals.length - 1 ? duration - segmentDuration * index : segmentDuration);
+      const fixedDuration = visuals.reduce((sum, visual) => sum + Math.max(0, Number(visual.duration_seconds || 0)), 0);
+      const autoCount = visuals.filter(visual => !(Number(visual.duration_seconds || 0) > 0)).length;
+      if (fixedDuration >= duration || (autoCount === 0 && Math.abs(fixedDuration - duration) > 0.05)) {
+        if (fixedDuration > duration + 0.05) throw new Error("Custom timeline durations exceed the narration length. Shorten clips or use Auto duration.");
+      }
+      const autoDuration = autoCount ? Math.max(0, duration - fixedDuration) / autoCount : 0;
+      const segmentDurations = visuals.map(visual => Number(visual.duration_seconds || 0) > 0 ? Number(visual.duration_seconds) : autoDuration);
+      if (segmentDurations.some(value => !Number.isFinite(value) || value < 0.1)) throw new Error("Timeline duration is too short. Increase custom durations or add more media.");
+      const timelineDuration = segmentDurations.reduce((sum, value) => sum + value, 0);
+      if (timelineDuration > duration + 0.05) throw new Error("Timeline is longer than the narration. Reduce custom durations.");
       visuals.forEach((visual, index) => {
         if ((visual.media_type || "image") === "video") args.push("-stream_loop", "-1", "-i", visual.file_path);
         else args.push("-loop", "1", "-framerate", "30", "-t", String(segmentDurations[index]), "-i", visual.file_path);
       });
       args.push("-i", scriptRow.audio_path);
-      const filterParts = visuals.map((visual, index) =>
-        "[" + index + ":v]trim=duration=" + segmentDurations[index].toFixed(6) + ",setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p[v" + index + "]"
-      );
+      const filterParts = visuals.map((visual, index) => {
+        const start = (visual.media_type || "image") === "video" ? Math.max(0, Number(visual.start_seconds || 0)) : 0;
+        return "[" + index + ":v]trim=start=" + start.toFixed(3) + ":duration=" + segmentDurations[index].toFixed(6) + ",setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p[v" + index + "]";
+      });
       filterParts.push(visuals.map((visual, index) => "[v" + index + "]").join("") + "concat=n=" + visuals.length + ":v=1:a=0[base]");
       filterParts.push("[base]subtitles=filename=subtitles.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=0,MarginV=48'[vout]");
       args.push("-filter_complex", filterParts.join(";"), "-map", "[vout]", "-map", visuals.length + ":a:0", "-shortest",
@@ -1059,7 +1082,7 @@ app.whenReady().then(() => {
       await runChildProcess(ffmpeg, args, { cwd: tempDir, timeoutMs: 4 * 60 * 60 * 1000 });
       if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("FFmpeg did not produce a valid MP4 file.");
       db.prepare("UPDATE project_scripts SET subtitle_srt=?,video_path=?,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(subtitleSrt, outputPath, projectId);
-      return { canceled: false, output_path: outputPath, duration_seconds: duration, visual_count: visuals.length, video_count: visuals.filter(item => item.media_type === "video").length, image_count: visuals.filter(item => (item.media_type || "image") === "image").length };
+      return { canceled: false, output_path: outputPath, duration_seconds: duration, timeline_duration_seconds: timelineDuration, visual_count: visuals.length, video_count: visuals.filter(item => item.media_type === "video").length, image_count: visuals.filter(item => (item.media_type || "image") === "image").length };
     } finally { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
   });
   ipcMain.handle("projects:video:open", async (_event, payload) => {
