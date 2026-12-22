@@ -32,6 +32,12 @@ export default function App() {
   const [narrationPath, setNarrationPath] = useState("");
   const [narrationBusy, setNarrationBusy] = useState(false);
   const [narrationMessage, setNarrationMessage] = useState("");
+  const [projectVisuals, setProjectVisuals] = useState([]);
+  const [visualBusy, setVisualBusy] = useState(false);
+  const [visualMessage, setVisualMessage] = useState("");
+  const [renderBusy, setRenderBusy] = useState(false);
+  const [renderMessage, setRenderMessage] = useState("");
+  const [renderPath, setRenderPath] = useState("");
   const [scriptBusy, setScriptBusy] = useState(false);
   const [scriptMessage, setScriptMessage] = useState("");
   const [selectionMessage, setSelectionMessage] = useState("");
@@ -214,6 +220,44 @@ export default function App() {
     catch (err) { setNarrationMessage(err.message || "Could not open narration audio."); }
   }
 
+  async function addProjectVisuals() {
+    if (!selectedProject) return;
+    setVisualBusy(true); setVisualMessage("");
+    try {
+      const result = await window.studio.addProjectVisuals(selectedProject.id);
+      if (!result.canceled) {
+        setProjectVisuals(result.visuals || []);
+        setVisualMessage("Project ထဲကို visual image " + Number(result.added || 0) + " ပုံ ထည့်ပြီးပါပြီ။");
+      }
+    } catch (err) { setVisualMessage(err.message || "Could not import visuals."); }
+    finally { setVisualBusy(false); }
+  }
+  async function removeProjectVisual(visualId) {
+    if (!selectedProject) return;
+    setVisualBusy(true); setVisualMessage("");
+    try { setProjectVisuals(await window.studio.removeProjectVisual({projectId:selectedProject.id,visualId})); }
+    catch (err) { setVisualMessage(err.message || "Could not remove visual."); }
+    finally { setVisualBusy(false); }
+  }
+  async function renderProjectVideo() {
+    if (!selectedProject) return;
+    setRenderBusy(true); setRenderMessage(""); setRenderPath("");
+    try {
+      const result = await window.studio.renderProjectVideo({projectId:selectedProject.id});
+      if (result.canceled) setRenderMessage("Video render ကို ပယ်ဖျက်လိုက်ပါတယ်။");
+      else {
+        setRenderPath(result.output_path || "");
+        setRenderMessage("MP4 render ပြီးပါပြီ · " + Number(result.visual_count || 0) + " still images · " + Math.round(Number(result.duration_seconds || 0)) + " seconds. အပြည့်အစုံ QC လုပ်ပါ။");
+      }
+    } catch (err) { setRenderMessage(err.message || "Video render failed."); }
+    finally { setRenderBusy(false); }
+  }
+  async function openRenderedVideo() {
+    if (!renderPath) return;
+    try { await window.studio.openExternal("file:///" + renderPath.replace(/\\\\/g,"/")); }
+    catch (err) { setRenderMessage(err.message || "Could not open rendered video."); }
+  }
+
   async function saveProjectSubtitles() {
     if (!selectedProject || !subtitleSrt.trim()) return;
     setScriptBusy(true); setSubtitleMessage("");
@@ -321,6 +365,14 @@ export default function App() {
                 {narrationMessage && <p className="story-analysis-message">{narrationMessage}</p>}
                 {narrationPath && <small className="narration-path">Saved audio: {narrationPath}</small>}
                 <p className="narration-note">ပထမဆုံးအသုံးပြုရန် README ရှိ Nara Mini setup ကို တစ်ကြိမ်လုပ်ပါ။ CPU ပေါ်တွင် အချိန်ကြာနိုင်ပြီး WAV ဖိုင်ကို export ပြီးမှ ပြန်နားထောင်နိုင်သည်။ Script ပြောင်းလဲပါက အသံကို ပြန်ထုတ်ပါ။</p>
+              </div>
+              <div className="video-render-panel">
+                <div className="subtitle-heading"><div><b>Video assembly · FFmpeg</b><small>Import only images you own or are licensed to use. Images are copied into this project's local media folder.</small></div><div className="script-actions"><button className="secondary-button" disabled={visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import still images"}</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
+                {visualMessage && <p className="story-analysis-message">{visualMessage}</p>}
+                <div className="video-visual-list">{projectVisuals.length ? projectVisuals.map((visual,index) => <div className="video-visual-item" key={visual.id}><span>{String(index+1).padStart(2,"0")}</span><b title={visual.original_name}>{visual.original_name}</b><button className="text-button" disabled={visualBusy || renderBusy} onClick={() => removeProjectVisual(visual.id)}>Remove</button></div>) : <p className="project-story-empty">No still images imported. Add licensed or owned images to build the recap slideshow.</p>}</div>
+                {renderMessage && <p className="story-analysis-message">{renderMessage}</p>}
+                {renderPath && <small className="narration-path">Rendered MP4: {renderPath}</small>}
+                <p className="narration-note">1080p · 30 fps · H.264/AAC · Myanmar SRT burned into video. Each still image is shown for an equal share of the narration duration. FFmpeg with libass subtitles and libx264 is required; rendering is CPU-based and may take time.</p>
               </div>
               <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
               <p className="script-disclaimer">ဒီဇာတ်ညွှန်းကို Gemini က ရင်းမြစ်စာသားများအပေါ် အခြေခံပြီး ရေးသားထားခြင်းဖြစ်သည်။ Score၊ ရလဒ်၊ quote၊ roster နှင့် player အချက်အလက်များကို မူရင်းရင်းမြစ်များနှင့် ထပ်မံစစ်ဆေးပြီးမှ အသုံးပြုပါ။</p>
