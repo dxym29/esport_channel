@@ -1208,13 +1208,22 @@ app.whenReady().then(() => {
     if(!stories.length) throw new Error("ဒီ project ထဲမှာ ရွေးထားတဲ့ သတင်းမရှိသေးပါ။");
     const results=[];let failed=0;
     for(const story of stories){
-      const query=String(story.title+" Counter-Strike 2 CS2 highlights").slice(0,180);
-      const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
-      endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");endpoint.searchParams.set("videoLicense","creativeCommon");endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","5");endpoint.searchParams.set("order","relevance");endpoint.searchParams.set("q",query);endpoint.searchParams.set("key",apiKey);
-      try{
+      const query=String(story.title+" CS2 Counter-Strike 2").slice(0,180);
+      const search=async(creativeCommon)=>{
+        const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
+        endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");
+        if(creativeCommon)endpoint.searchParams.set("videoLicense","creativeCommon");
+        endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","5");
+        endpoint.searchParams.set("order","relevance");endpoint.searchParams.set("q",query);endpoint.searchParams.set("key",apiKey);
         const response=await youtubeRequest(endpoint.toString());let data={};try{data=JSON.parse(response.body);}catch{}
-        if(response.status<200||response.status>=300) throw new Error(data?.error?.message||("HTTP "+response.status));
-        for(const item of (data.items||[])){const videoId=String(item?.id?.videoId||"");if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))continue;const sn=item.snippet||{};results.push({video_id:videoId,story_id:story.id,story_title:story.title,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,800),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:"Creative Commons filter",url:"https://www.youtube.com/watch?v="+videoId,query});}
+        if(response.status<200||response.status>=300)throw new Error(data?.error?.message||("HTTP "+response.status));
+        return (data.items||[]).map(item=>({item,creativeCommon}));
+      };
+      try{
+        let matches=await search(true);
+        // Empty CC results: broaden discovery, but never imply those clips are licensed.
+        if(!matches.length)matches=await search(false);
+        for(const match of matches){const item=match.item;const videoId=String(item?.id?.videoId||"");if(!/^[A-Za-z0-9_-]{11}$/.test(videoId))continue;const sn=item.snippet||{};results.push({video_id:videoId,story_id:story.id,story_title:story.title,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,800),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:match.creativeCommon?"Creative Commons search filter (verify license)":"General search result — RIGHTS UNVERIFIED",rights_verified:false,url:"https://www.youtube.com/watch?v="+videoId,query});}
       }catch(error){failed++;console.warn("YouTube clip discovery failed:",error.message);}
     }
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()];
