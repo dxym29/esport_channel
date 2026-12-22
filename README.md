@@ -31,7 +31,7 @@ The Gemini API call is made directly from the Electron main process over HTTPS. 
 
 ## YouTube account connection (OAuth setup)
 
-The publishing workspace can connect a Google account using the installed-app OAuth flow. This connection currently establishes and securely stores the authorization needed for the next upload stage; it does not upload a video yet.
+The publishing workspace can connect a Google account using the installed-app OAuth flow. The connection securely stores the refresh token with Electron/Windows secure storage and is used by the current resumable Long Recap upload workflow.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project and enable **YouTube Data API v3**.
 2. Configure the OAuth consent screen. Add your Google account as a test user while the app is in Testing mode.
@@ -123,6 +123,12 @@ Important rights safeguards:
 - The automatic visual treatment (gentle still-image motion, restrained colour grading, transitions, and metadata stripping) is for editorial quality and privacy. It is not a copyright workaround and cannot guarantee a claim-free upload.
 - The final human QC rights check remains mandatory. Keep the upload Private until rights and the complete video have been checked.
 
+## CS2 content discovery and Auto Produce
+
+The project is intended to support several CS2 content formats, not only HLTV-style news: match highlights, clutch/ace plays, WTF moments, fails/whiffs, and player/community moments. The project workspace's **Find CS2 content** action searches those five categories independently. It checks the Creative Commons search filter first and broadens only when no filtered results are found. A Creative Commons search result is not proof of permission; every result remains unverified until the rights holder/license evidence is checked. General results are explicitly marked **RIGHTS UNVERIFIED**. Search results are cached locally for 12 hours per project/category to limit repeated YouTube Data API quota use.
+
+**Auto Produce Recap** runs the existing pipeline in order: Gemini Myanmar script → local Nara WAV and audio-timed SRT → story-based scene ordering → Long Recap MP4 render. It uses non-interactive output paths under the app's user-data `exports/project-<id>` folder. It requires at least one selected story and media already imported into the project. Only footage/images the user owns or is authorized to use may be imported. Discovery links are never auto-downloaded or treated as licensed media. The final facts, media rights, voice, subtitles, and full playback still require human QC before upload.
+
 ## Current foundation
 
 - Electron main process with isolated renderer and preload bridge
@@ -138,14 +144,14 @@ Important rights safeguards:
 - Myanmar SRT subtitle draft generated from the edited script; after Nara narration, cue timing is anchored to each synthesized WAV segment's measured duration, with proportional timing estimated inside each segment. SRT remains editable in the project workspace and exportable as UTF-8 .srt; listen through and manually correct cue boundaries before publishing
 - Local Myanmar narration generation through Nara Mini v1 CPU/ONNX with four selectable voices; long scripts are chunked and merged into WAV, saved per project, and opened for human listening QC. Requires one-time local model/dependency setup
 - Project media library for user-imported still images and video clips (copied into local project storage), with removal controls and persisted timeline ordering
-- Story-aware YouTube video discovery using the Creative Commons search filter for up to five selected stories; results are source suggestions only and require rights verification and authorized local import
+- Multi-category CS2 YouTube discovery for Match Highlights, Clutch & Ace, WTF Moments, Fails/Whiffs, and Player/Community Moments; searches Creative Commons first, falls back to clearly marked rights-unverified results, and caches each category for 12 hours to reduce API quota use. Results are suggestions only, not authorized media
 - Automatic render finishing with gentle Ken Burns motion on stills, restrained colour grading, cut/fade transitions, and container metadata stripping; gameplay is not automatically mirrored because that can reverse HUD/map information
 - Separate 1080×1920 (9:16) vertical Shorts MP4 export from a user-selected narration/timeline time range (5–180 seconds), with matching trimmed audio and time-shifted Myanmar subtitles; does not overwrite the Long Recap render
 - CPU-based FFmpeg 1080p/30fps MP4 mixed-media timeline rendering using project narration WAV and Myanmar SRT subtitles burned in; saves output path to the project and supports reopening the rendered file; supports ordered story-linked scenes, per-scene source in-points and durations, cut/fade-through-black transitions, and Auto duration allocation
 - Automatic RSS collection on app startup and at a configurable interval (default: 15 minutes); runs while the desktop app is open
 - Collection run history and per-source error logging
 - Persistent final-video QC checklist and approval gate tied to the exact rendered MP4; changing the render invalidates prior approval
-- YouTube metadata draft editor for title, description, tags, and Private/Unlisted visibility, saved locally per project; upload/OAuth integration is not yet implemented
+- YouTube metadata draft editor for title, description, tags, and Private/Unlisted visibility, saved locally per project; Google OAuth and resumable Long Recap upload are implemented
 - Dashboard shell for the planned analysis, narration, rendering, and review workflow
 
 ## Data location
@@ -160,7 +166,7 @@ The database is not stored in the repository folder.
 
 The production pipeline is being implemented in stages. RSS / Atom collection, story triage, cross-source evidence review, Gemini Myanmar script drafting, Nara narration, SRT generation, mixed-media FFmpeg rendering, scene timing/transitions/story ordering, and a persistent human QC approval gate are implemented. Local triage and AI-generated scripts do not certify facts; a human must verify source claims and media rights. Subtitle cue boundaries inside WAV segments are estimated rather than word-level forced alignment.
 
-YouTube OAuth, encrypted refresh-token storage, resumable Long Recap upload, upload progress, and local publish metadata are implemented. Upload is gated by the current MP4's six-item human QC approval and defaults to Private; Public visibility is not offered. Shorts are currently a separate vertical export only and are not uploaded by the Long Recap upload action. Story-aware automatic Short selection, CS2 demo parsing, independent automated fact verification, and word-level subtitle alignment are not implemented. Shorts still require a selected start time and duration; scene transitions are not carried into the Short. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented.
+YouTube OAuth, encrypted refresh-token storage, resumable Long Recap upload, upload progress, and local publish metadata are implemented. Upload is gated by the current MP4's six-item human QC approval and defaults to Private; Public visibility is not offered. Shorts are currently a separate vertical export only and are not uploaded by the Long Recap upload action. The project workspace now includes an Auto Produce Recap action that runs Gemini script generation, Nara WAV + audio-timed SRT, story-based scene ordering, and Long Recap rendering without intermediate save dialogs. Outputs are stored under the app's local user-data exports/project folder. It requires selected stories and media already imported into the project that the user owns or is licensed to use; discovered YouTube links are never silently downloaded or inserted into the edit. Automatic highlight moment detection, rights-clearance verification, story-aware automatic Short selection, CS2 demo parsing, independent automated fact verification, and word-level subtitle alignment are not implemented. Shorts still require a selected start time and duration; scene transitions are not carried into the Short. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented.
 
 
 ## YouTube resumable upload
