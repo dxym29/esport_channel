@@ -1036,11 +1036,13 @@ app.whenReady().then(() => {
         try { domain = new URL(row.url).hostname.toLowerCase().replace(/^www\./,""); } catch {}
         if (seenDomains.has(domain)) continue;
         seenDomains.add(domain);
+        const metadataOnly=/YouTube video metadata only/i.test(String(row.article_fetch_error||""));
         sourceMaterial.push({
           source_name:row.source_name || domain,
           article_title:row.article_title || row.title || story.title,
           published_at:row.published_at || "",
-          full_article:Boolean(row.article_text),
+          full_article:Boolean(row.article_text)&&!metadataOnly,
+          metadata_only:metadataOnly,
           text:cleaned.slice(0,4200)
         });
         if (sourceMaterial.length >= 3) break;
@@ -1067,7 +1069,7 @@ app.whenReady().then(() => {
       throw new Error("ရွေးထားတဲ့သတင်းတွေမှာ ဖတ်ရှုနိုင်တဲ့ Article/RSS စာသား မလုံလောက်ပါ။ Stories မှာ Research evidence ကို အရင်ပြန်လုပ်ပါ။");
     }
     const prompt = [
-      "Create a polished daily CS2 recap script in natural spoken Myanmar.",
+      "Create a polished daily CS2 recap script in natural spoken Myanmar, combining esports news and interesting gameplay/community moments when available.",
       "Project: " + project.title,
       "Selected story count: " + storyInputs.length + " (some selected stories may have been excluded because no usable source text was available).",
       "Target: concise but informative narration; normally 2-4 spoken paragraphs per story, adjusted to evidence depth.",
@@ -1075,6 +1077,8 @@ app.whenReady().then(() => {
       "The story_id must exactly match an input story. Return only stories with enough evidence to narrate responsibly.",
       "editorial_note is a short Burmese-only QC note and must not be read aloud. Mention uncertainty or missing corroboration where relevant.",
       "If an article says 'according to a report', keep that attribution; do not turn it into an official confirmation.",
+      "Some inputs may be gameplay, funny, clutch, ace, or player moments discovered from YouTube video metadata. When evidence.metadata_only is true, you have NOT watched the video: do not invent the exact play sequence, score, round, map, player action, reaction, or outcome. You may describe only what the title/uploader description says, clearly attribute it to the channel/video, and frame it as a discovered clip worth checking rather than verified match reporting. Never describe metadata-only evidence as a full article or eyewitness analysis.",
+      "For categories containing the word Moment, write an engaging Burmese segment explaining why the posted moment may interest CS2 viewers, but keep every factual detail within the supplied title/description. If the metadata is too vague, keep it brief instead of guessing.",
       "Avoid betting odds, bookmaker widgets, unrelated fixtures, menus, advertisements, author profile text and recommendations.",
       "Use a varied but coherent intro/outro. Do not repeat generic disclaimers after every story.",
       "SOURCE MATERIAL JSON:",
@@ -1095,7 +1099,9 @@ app.whenReady().then(() => {
       ""
     ];
     generatedStories.forEach((item,index) => {
-      lines.push("သတင်း " + (index+1) + " — " + String(item.headline_mm || "CS2 သတင်း").trim());
+      const sourceStory=allowed.get(Number(item.story_id));
+      const sectionLabel=/Moment/i.test(String(sourceStory?.category||""))?"Moment":"သတင်း";
+      lines.push(sectionLabel + " " + (index+1) + " — " + String(item.headline_mm || (sectionLabel==="Moment"?"CS2 Moment":"CS2 သတင်း")).trim());
       lines.push(String(item.narration).trim());
       lines.push("");
     });
