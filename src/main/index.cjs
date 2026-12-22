@@ -408,6 +408,18 @@ app.whenReady().then(() => {
       .run(projectId,scriptText,subtitleSrt);
     return { subtitle_srt:subtitleSrt, cue_count:subtitleSrt.split(/\n\n/).length };
   });
+  ipcMain.handle("projects:subtitles:save", (_event, payload) => {
+    const projectId = Number(payload?.projectId);
+    const subtitleSrt = String(payload?.subtitleSrt || "");
+    if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
+    if (!db.prepare("SELECT id FROM projects WHERE id=?").get(projectId)) throw new Error("Project not found.");
+    if (!subtitleSrt.trim()) throw new Error("Subtitle text cannot be empty.");
+    if (subtitleSrt.length > 500000) throw new Error("Subtitle file is too large.");
+    db.prepare(`INSERT INTO project_scripts (project_id,subtitle_srt) VALUES (?,?)
+      ON CONFLICT(project_id) DO UPDATE SET subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
+      .run(projectId,subtitleSrt);
+    return { subtitle_srt:subtitleSrt };
+  });
   ipcMain.handle("projects:subtitles:export", async (_event, payload) => {
     const projectId = Number(payload?.projectId);
     const subtitleSrt = String(payload?.subtitleSrt || "");
