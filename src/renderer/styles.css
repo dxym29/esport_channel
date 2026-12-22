@@ -237,3 +237,11 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .subtitle-heading small{font-size:8px;color:#8793a2;margin-top:4px}
 .subtitle-editor{width:100%;min-height:230px;margin-top:12px;resize:vertical;background:#0d131b;border:1px solid #35404d;border-radius:7px;padding:12px;color:#dce4ed;font:11px/1.65 "Noto Sans Myanmar","Myanmar Text",monospace;white-space:pre-wrap}
 .subtitle-editor:focus{outline:1px solid #a8793f;border-color:#a8793f}
+
+
+/* Local Myanmar narration */
+.narration-panel{display:grid;gap:9px;margin-top:14px;padding:13px;border:1px solid #35404d;border-radius:7px;background:#111821}
+.narration-panel .subtitle-heading{align-items:center}
+.narration-panel .script-actions select{min-width:115px;background:#0d131b;border:1px solid #35404d;border-radius:6px;padding:7px;color:#dce4ed;font-size:10px}
+.narration-path{display:block;overflow-wrap:anywhere;color:#9eabba;font-size:9px}
+.narration-note{margin:0;color:#aeb8c5;font-size:9px;line-height:1.6}
