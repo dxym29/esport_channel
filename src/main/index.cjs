@@ -772,6 +772,77 @@ function initializeDatabase() {
   }
 }
 
+async function generateEditorialVisualCards(projectId) {
+  const id = Number(projectId);
+  const project = db.prepare("SELECT title FROM projects WHERE id=?").get(id);
+  if (!project) throw new Error("Project not found.");
+  const scriptRow = db.prepare("SELECT script_text FROM project_scripts WHERE project_id=?").get(id);
+  const scriptText = String(scriptRow?.script_text || "").trim();
+  if (!scriptText) throw new Error("Generate the Myanmar script before creating editorial visual cards.");
+  const storyRows = db.prepare(`
+    SELECT c.id,c.title,c.category,c.description,ps.selection_rank
+    FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id
+    WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id
+  `).all(id);
+  if (!storyRows.length) throw new Error("No selected stories are available for visual-card generation.");
+  const sections = [...scriptText.matchAll(/သတင်း\\s+\\d+\\s+—\\s*([^\\n]+)\\n([\\s\\S]*?)(?=\\nသတင်း\\s+\\d+\\s+—|\\nအပိတ်|$)/g)];
+  const escapeHtml = value => String(value || "").replace(/[&<>"']/g, char => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[char]));
+  const cards = [];
+  cards.push({ storyId: storyRows[0].id, kicker:"CS2 DAILY RECAP", title:project.title, body:"ယနေ့ Counter-Strike 2 ပြိုင်ပွဲလောကမှ အရေးကြီးဆုံးအကြောင်းအရာများကို စုစည်းတင်ဆက်ထားပါတယ်။", kind:"opening" });
+  storyRows.forEach((story,index) => {
+    const section = sections[index];
+    const headline = String(section?.[1] || story.title || "CS2 သတင်း").trim();
+    const narration = String(section?.[2] || story.description || "").replace(/\\s+/g," ").trim();
+    const sentences = narration.match(/[^။.!?]+[။.!?]?/g) || [narration];
+    const groups = [];
+    const target = Math.max(1,Math.ceil(sentences.length/3));
+    for(let offset=0;offset<sentences.length;offset+=target) groups.push(sentences.slice(offset,offset+target).join(" ").trim());
+    const usable = groups.filter(Boolean).slice(0,3);
+    cards.push({storyId:story.id,kicker:"STORY "+String(index+1).padStart(2,"0")+" · "+String(story.category||"CS2").toUpperCase(),title:headline,body:"ဒီအကြောင်းအရာမှာ ဘာဖြစ်ခဲ့သလဲ၊ ဘာကြောင့် အရေးကြီးသလဲဆိုတာကို ကြည့်ကြရအောင်။",kind:"headline"});
+    (usable.length?usable:["အကြောင်းအရာအသေးစိတ်ကို ရင်းမြစ်အထောက်အထားအပေါ် အခြေခံပြီး ရှင်းပြထားပါတယ်။"]).forEach((body,part)=>cards.push({storyId:story.id,kicker:"KEY DETAILS · "+String(index+1).padStart(2,"0")+" / "+String(part+1).padStart(2,"0"),title:headline,body:body.slice(0,520),kind:"detail"}));
+  });
+  cards.push({storyId:storyRows[storyRows.length-1].id,kicker:"CS2 DAILY RECAP",title:"ဒီနေ့အတွက် ဒီလောက်ပါပဲ",body:"နောက်ထပ် Counter-Strike 2 သတင်းနဲ့ အမှတ်တရအခိုက်အတန့်တွေကို ဆက်လက်တင်ဆက်ပေးသွားပါမယ်။",kind:"closing"});
+
+  const visualDir = path.join(app.getPath("userData"),"media","project-"+id,"visuals");
+  fs.mkdirSync(visualDir,{recursive:true});
+  const oldCards = db.prepare("SELECT id,file_path FROM project_visuals WHERE project_id=? AND original_name LIKE 'AUTO-CARD-%'").all(id);
+  for(const old of oldCards){try{if(fs.existsSync(old.file_path))fs.unlinkSync(old.file_path);}catch{}}
+  db.prepare("DELETE FROM project_visuals WHERE project_id=? AND original_name LIKE 'AUTO-CARD-%'").run(id);
+  const browser = new BrowserWindow({width:1920,height:1080,show:false,backgroundColor:"#080d18",webPreferences:{offscreen:true,contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  const insert = db.prepare("INSERT INTO project_visuals(project_id,file_path,original_name,sort_order,media_type,story_candidate_id) VALUES(?,?,?,?,?,?)");
+  let added=0;
+  try{
+    for(let index=0;index<cards.length;index++){
+      const card=cards[index];
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+        *{box-sizing:border-box}html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#080d18;color:#f4f7ff;font-family:"Myanmar Text","Noto Sans Myanmar","Padauk",sans-serif}
+        body{position:relative;padding:100px 132px;background:radial-gradient(ellipse at 82% 12%,rgba(30,92,150,.42),transparent 42%),radial-gradient(ellipse at 10% 88%,rgba(18,126,115,.25),transparent 38%),linear-gradient(135deg,#080d18 0%,#101b2d 58%,#09111e 100%)}
+        .grid{position:absolute;inset:0;opacity:.13;background-image:linear-gradient(rgba(160,190,220,.25) 1px,transparent 1px),linear-gradient(90deg,rgba(160,190,220,.25) 1px,transparent 1px);background-size:72px 72px}
+        .rail{position:absolute;left:0;top:0;bottom:0;width:18px;background:linear-gradient(#48d7c2,#4c8df6)}
+        .brand{display:flex;align-items:center;gap:18px;color:#8ce8dc;font:700 24px Arial,sans-serif;letter-spacing:7px}
+        .dot{width:13px;height:13px;border-radius:50%;background:#55dfca;box-shadow:0 0 24px #55dfca}
+        .kicker{margin-top:100px;color:#72d9ce;font:700 24px Arial,sans-serif;letter-spacing:5px}
+        h1{font-size:64px;line-height:1.38;font-weight:800;max-width:1580px;margin:28px 0 32px;white-space:normal}
+        .rule{width:170px;height:8px;background:#56d8c5;border-radius:8px;margin:24px 0 38px}
+        .body{font-size:38px;line-height:1.62;color:#d7e1ef;max-width:1500px;white-space:normal}
+        .footer{position:absolute;left:132px;right:132px;bottom:62px;display:flex;justify-content:space-between;color:#7890ab;font:600 18px Arial,sans-serif;letter-spacing:3px}
+        .index{color:#7ce1d2}
+      </style></head><body><div class="grid"></div><div class="rail"></div><div class="brand"><span class="dot"></span> CS2 RECAP STUDIO</div><div class="kicker">${escapeHtml(card.kicker)}</div><h1>${escapeHtml(card.title)}</h1><div class="rule"></div><div class="body">${escapeHtml(card.body)}</div><div class="footer"><span>MYANMAR CS2 CONTENT</span><span class="index">${String(index+1).padStart(2,"0")} / ${String(cards.length).padStart(2,"0")}</span></div></body></html>`;
+      await browser.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(html));
+      await new Promise(resolve=>setTimeout(resolve,120));
+      const image=await browser.webContents.capturePage({x:0,y:0,width:1920,height:1080});
+      if(image.isEmpty()) throw new Error("Could not capture generated visual card "+(index+1)+".");
+      const filePath=path.join(visualDir,"auto-card-"+String(Date.now())+"-"+String(index+1).padStart(2,"0")+".png");
+      fs.writeFileSync(filePath,image.toPNG());
+      const maxOrder=db.prepare("SELECT COALESCE(MAX(sort_order),0) AS n FROM project_visuals WHERE project_id=?").get(id).n;
+      insert.run(id,filePath,"AUTO-CARD-"+String(index+1).padStart(2,"0")+".png",maxOrder+1,"image",card.storyId);
+      added++;
+    }
+  }finally{try{browser.close();}catch{}}
+  db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(id);
+  return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700,
@@ -1294,6 +1365,7 @@ app.whenReady().then(() => {
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()];
     return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12};
   });
+  ipcMain.handle("projects:visuals:generate-cards", async (_event, projectId) => generateEditorialVisualCards(projectId));
   ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
     const id = Number(projectId);
     if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
