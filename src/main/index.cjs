@@ -1860,8 +1860,23 @@ app.whenReady().then(() => {
     try {
       fs.writeFileSync(path.join(tempDir, "subtitles.srt"), subtitleSrt.replace(/\r/g, ""), "utf8");
       const args = ["-hide_banner", "-y"];
-      const fixedDuration = visuals.reduce((sum, visual) => sum + Math.max(0, Number(visual.duration_seconds || 0)), 0);
+      let fixedDuration = visuals.reduce((sum, visual) => sum + Math.max(0, Number(visual.duration_seconds || 0)), 0);
       const autoCount = visuals.filter(visual => !(Number(visual.duration_seconds || 0) > 0)).length;
+      if (fixedDuration > duration + 0.05 && payload?.autoSave === true) {
+        const momentClips=visuals.filter(visual=>(visual.media_type||"image")==="video"&&String(visual.original_name||"").startsWith("MOMENT-")&&Number(visual.duration_seconds||0)>0);
+        const momentDuration=momentClips.reduce((sum,visual)=>sum+Number(visual.duration_seconds||0),0);
+        const otherFixed=fixedDuration-momentDuration;
+        const available=Math.max(0,duration-otherFixed-(autoCount?0.05:0));
+        if(momentClips.length&&momentDuration>available&&available>=momentClips.length*0.1){
+          const scale=available/momentDuration;
+          for(const visual of momentClips){
+            const adjusted=Math.max(0.1,Number(visual.duration_seconds||0)*scale);
+            visual.duration_seconds=adjusted;
+            db.prepare("UPDATE project_visuals SET duration_seconds=? WHERE id=? AND project_id=?").run(adjusted,visual.id,projectId);
+          }
+          fixedDuration=visuals.reduce((sum,visual)=>sum+Math.max(0,Number(visual.duration_seconds||0)),0);
+        }
+      }
       if (fixedDuration > duration + 0.05) throw new Error("Custom timeline durations exceed the narration length. Shorten clips or use Auto duration.");
       if (autoCount === 0 && Math.abs(fixedDuration - duration) > 0.05) throw new Error("All timeline items have custom durations. Their total must match the narration length, or set one or more items to Auto.");
       if (autoCount > 0 && fixedDuration >= duration - 0.05) throw new Error("Custom durations leave no time for the remaining Auto timeline items.");
