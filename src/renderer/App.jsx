@@ -250,6 +250,20 @@ export default function App() {
     } catch (err) { setVisualMessage(err.message || "Could not reorder timeline."); }
     finally { setVisualBusy(false); }
   }
+  async function saveProjectVisualTiming(visualId, event) {
+    if (!selectedProject || !event?.currentTarget?.parentElement) return;
+    const row = event.currentTarget.parentElement;
+    const startSeconds = Number(row.querySelector("[data-timing-start]")?.value || 0);
+    const durationSeconds = Number(row.querySelector("[data-timing-duration]")?.value || 0);
+    setVisualBusy(true); setVisualMessage("");
+    try {
+      const updated = await window.studio.updateProjectVisualTiming({projectId:selectedProject.id,visualId,startSeconds,durationSeconds});
+      setProjectVisuals(current => current.map(item => item.id === visualId ? updated : item));
+      setRenderPath("");
+      setVisualMessage("Scene timing ကို သိမ်းပြီးပါပြီ။ Duration 0 ဆို Auto ဖြစ်ပါတယ်။");
+    } catch (err) { setVisualMessage(err.message || "Could not save scene timing."); }
+    finally { setVisualBusy(false); }
+  }
   async function removeProjectVisual(visualId) {
     if (!selectedProject) return;
     setVisualBusy(true); setVisualMessage("");
@@ -388,10 +402,10 @@ export default function App() {
               <div className="video-render-panel">
                 <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Import only footage and images you own or are licensed to use. Files are copied into this project's local media folder.</small></div><div className="script-actions"><button className="secondary-button" disabled={visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
                 {visualMessage && <p className="story-analysis-message">{visualMessage}</p>}
-                <div className="video-visual-list">{projectVisuals.length ? projectVisuals.map((visual,index) => <div className="video-visual-item" key={visual.id}><span>{String(index+1).padStart(2,"0")}</span><b title={visual.original_name}>{visual.media_type === "video" ? "▶ " : "▧ "}{visual.original_name}</b><button className="text-button" disabled={visualBusy || renderBusy || index===0} onClick={() => moveProjectVisual(visual.id,"up")}>↑</button><button className="text-button" disabled={visualBusy || renderBusy || index===projectVisuals.length-1} onClick={() => moveProjectVisual(visual.id,"down")}>↓</button><button className="text-button" disabled={visualBusy || renderBusy} onClick={() => removeProjectVisual(visual.id)}>Remove</button></div>) : <p className="project-story-empty">No timeline media imported. Add owned or licensed CS2 clips and images.</p>}</div>
+                <div className="video-visual-list">{projectVisuals.length ? projectVisuals.map((visual,index) => <div className="video-visual-item" key={visual.id}><span>{String(index+1).padStart(2,"0")}</span><b title={visual.original_name}>{visual.media_type === "video" ? "▶ " : "▧ "}{visual.original_name}</b><label className="timeline-time-field">Start (s)<input data-timing-start type="number" min="0" max="86400" step="0.1" defaultValue={Number(visual.start_seconds || 0)} disabled={visualBusy || renderBusy || visual.media_type !== "video"} title="Video source in-point in seconds" /></label><label className="timeline-time-field">Duration (s)<input data-timing-duration type="number" min="0" max="86400" step="0.1" defaultValue={Number(visual.duration_seconds || 0)} disabled={visualBusy || renderBusy} title="0 means automatically divide remaining narration time" /></label><button className="text-button" disabled={visualBusy || renderBusy} onClick={event => saveProjectVisualTiming(visual.id,event)}>Save timing</button><button className="text-button" disabled={visualBusy || renderBusy || index===0} onClick={() => moveProjectVisual(visual.id,"up")}>↑</button><button className="text-button" disabled={visualBusy || renderBusy || index===projectVisuals.length-1} onClick={() => moveProjectVisual(visual.id,"down")}>↓</button><button className="text-button" disabled={visualBusy || renderBusy} onClick={() => removeProjectVisual(visual.id)}>Remove</button></div>) : <p className="project-story-empty">No timeline media imported. Add owned or licensed CS2 clips and images.</p>}</div>
                 {renderMessage && <p className="story-analysis-message">{renderMessage}</p>}
                 {renderPath && <div className="render-output"><small className="narration-path">Rendered MP4: {renderPath}</small><button className="secondary-button" onClick={openRenderedVideo}>Open rendered video</button></div>}
-                <p className="narration-note">MP4 output: 1080p · 30 fps · H.264/AAC · Myanmar SRT burned in. Timeline items play in order and currently receive equal portions of the narration duration; short clips loop to fill their slot. Reorder with ↑ / ↓. CPU rendering may take time.</p>
+                <p className="narration-note">MP4 output: 1080p · 30 fps · H.264/AAC · Myanmar SRT burned in. Timeline items play in order. Set video Start (s) to choose the source in-point; set Duration (s) to choose each scene length. Duration 0 means Auto, sharing the remaining narration time equally. Custom durations must fit the narration length. Short clips loop to fill their slot. Reorder with ↑ / ↓. CPU rendering may take time.</p>
               </div>
               <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
               <p className="script-disclaimer">ဒီဇာတ်ညွှန်းကို Gemini က ရင်းမြစ်စာသားများအပေါ် အခြေခံပြီး ရေးသားထားခြင်းဖြစ်သည်။ Score၊ ရလဒ်၊ quote၊ roster နှင့် player အချက်အလက်များကို မူရင်းရင်းမြစ်များနှင့် ထပ်မံစစ်ဆေးပြီးမှ အသုံးပြုပါ။</p>
