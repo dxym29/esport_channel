@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("studio", {
   getYouTubeAuthStatus: () => ipcRenderer.invoke("youtube:auth:status"),
   connectYouTubeAccount: () => ipcRenderer.invoke("youtube:auth:connect"),
   disconnectYouTubeAccount: () => ipcRenderer.invoke("youtube:auth:disconnect"),
+  uploadProjectToYouTube: (projectId) => ipcRenderer.invoke("projects:youtube:upload", projectId),
+  onYouTubeUploadProgress: (callback) => { const listener = (_event, data) => callback(data); ipcRenderer.on("youtube:upload:progress", listener); return () => ipcRenderer.removeListener("youtube:upload:progress", listener); },
   saveProjectPublishMetadata: (payload) => ipcRenderer.invoke("projects:publish-metadata:save", payload),
   getProjectQC: (projectId) => ipcRenderer.invoke("projects:qc:get", projectId),
   saveProjectQC: (payload) => ipcRenderer.invoke("projects:qc:save", payload),
