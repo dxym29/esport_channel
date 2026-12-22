@@ -64,7 +64,7 @@ export default function App() {
     try {
       const result = await window.studio.researchStories();
       await refresh();
-      setStoryResearchMessage("Reviewed " + result.researched + " stories. Evidence counts are not factual verification.");
+      setStoryResearchMessage("Reviewed " + result.researched + " stories · fetched " + result.articlesFetched + " full articles · " + result.articleFailures + " article fetch failures. Claims remain unverified.");
     } catch (err) { setStoryResearchMessage(err.message || "Evidence research failed."); }
     finally { setStoryResearchBusy(false); }
   }
