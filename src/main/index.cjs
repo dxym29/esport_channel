@@ -134,6 +134,11 @@ function initializeDatabase() {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS automation_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, stage TEXT NOT NULL, status TEXT NOT NULL,
+      summary_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 }
 
@@ -165,30 +170,75 @@ app.whenReady().then(() => {
   ipcMain.handle("sources:items", (_event, id) => {
     return db.prepare("SELECT * FROM source_items WHERE source_id=? ORDER BY COALESCE(published_at, collected_at) DESC, id DESC LIMIT 100").all(Number(id));
   });
-  ipcMain.handle("sources:collect", async (_event, id) => {
+  async function collectSourceById(id) {
     const source = db.prepare("SELECT * FROM sources WHERE id=?").get(Number(id));
     if (!source) throw new Error("Source not found.");
-    if (source.status !== "active") throw new Error("This source is paused. Activate it before collecting.");
+    if (source.status !== "active") throw new Error("This source is paused.");
     if (!source.url) throw new Error("Add a feed URL first.");
-    if (!["RSS / Atom Feed", "RSS", "Atom"].includes(source.source_type)) throw new Error("Set the source type to RSS / Atom Feed before collecting.");
+    if (!["RSS / Atom Feed", "RSS", "Atom"].includes(source.source_type)) throw new Error("This source is not an RSS / Atom feed.");
     const parsedUrl = new URL(source.url);
     if (!["http:", "https:"].includes(parsedUrl.protocol)) throw new Error("Only HTTP and HTTPS feed URLs are supported.");
     let xml;
-    try {
-      xml = await requestFeedText(parsedUrl);
-    } catch (error) {
-      throw new Error("Could not connect to feed: " + (error.message || String(error)));
-    }
-    if (!/<(?:[\w.-]+:)?(?:rss|feed|rdf:RDF)\b/i.test(xml.slice(0, 5000))) throw new Error("This URL did not return a recognizable RSS or Atom feed.");
+    try { xml = await requestFeedText(parsedUrl); }
+    catch (error) { throw new Error("Could not connect to feed: " + (error.message || String(error))); }
+    if (!/<(?:[\\w.-]+:)?(?:rss|feed|rdf:RDF)\\b/i.test(xml.slice(0, 5000))) throw new Error("This URL did not return a recognizable RSS or Atom feed.");
     const items = parseFeed(xml);
     if (!items.length) throw new Error("The feed was recognized, but no usable entries with links were found.");
     const insert = db.prepare("INSERT OR IGNORE INTO source_items (source_id,title,url,description,published_at) VALUES (?,?,?,?,?)");
     const save = db.transaction(rows => { let added = 0; for (const item of rows) added += insert.run(Number(id), item.title.slice(0, 500), item.url.slice(0, 2000), item.description.slice(0, 12000), item.published_at.slice(0, 200)).changes; return added; });
     const added = save(items);
     db.prepare("UPDATE sources SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(Number(id));
-    return { fetched: items.length, added, duplicates: items.length - added };
-  });
+    return { source_id: Number(id), source_name: source.name, fetched: items.length, added, duplicates: items.length - added };
+  }
 
+  let collectionRunning = false;
+  async function collectAllActiveFeeds(trigger = "scheduled") {
+    if (collectionRunning) return { skipped: true, reason: "Collection already running." };
+    collectionRunning = true;
+    const summary = { trigger, sources: 0, fetched: 0, added: 0, failed: 0 };
+    try {
+      const feeds = db.prepare("SELECT id FROM sources WHERE status='active' AND source_type IN ('RSS / Atom Feed','RSS','Atom') AND url<>'' ORDER BY id").all();
+      for (const feed of feeds) {
+        try {
+          const result = await collectSourceById(feed.id);
+          summary.sources++; summary.fetched += result.fetched; summary.added += result.added;
+        } catch (error) {
+          summary.failed++;
+          db.prepare("INSERT INTO error_logs (stage,message,details) VALUES (?,?,?)")
+            .run("source-collection", error.message || String(error), JSON.stringify({ source_id: feed.id, trigger }));
+        }
+      }
+      db.prepare("INSERT INTO automation_runs (stage,status,summary_json) VALUES (?,?,?)")
+        .run("source-collection", summary.failed ? (summary.sources ? "partial" : "failed") : "completed", JSON.stringify(summary));
+      return summary;
+    } finally { collectionRunning = false; }
+  }
+
+  function readAutomationSettings() {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key='auto_collect'").get();
+    const interval = db.prepare("SELECT value FROM app_settings WHERE key='collect_interval_minutes'").get();
+    return { auto_collect: row ? row.value === "true" : true, collect_interval_minutes: Math.max(5, Math.min(1440, Number(interval?.value || 15))) };
+  }
+  let collectionTimer;
+  function scheduleCollection() {
+    if (collectionTimer) clearInterval(collectionTimer);
+    const settings = readAutomationSettings();
+    if (!settings.auto_collect) return;
+    collectionTimer = setInterval(() => { collectAllActiveFeeds("scheduled").catch(() => {}); }, settings.collect_interval_minutes * 60 * 1000);
+  }
+
+  ipcMain.handle("sources:collect", async (_event, id) => collectSourceById(id));
+  ipcMain.handle("sources:collect-all", async () => collectAllActiveFeeds("manual"));
+  ipcMain.handle("automation:get-settings", () => readAutomationSettings());
+  ipcMain.handle("automation:save-settings", (_event, next) => {
+    const enabled = next?.auto_collect === true;
+    const interval = Math.max(5, Math.min(1440, Math.round(Number(next?.collect_interval_minutes) || 15)));
+    const save = db.prepare("INSERT INTO app_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    save.run("auto_collect", String(enabled)); save.run("collect_interval_minutes", String(interval));
+    scheduleCollection();
+    return readAutomationSettings();
+  });
+  ipcMain.handle("automation:run-now", async () => collectAllActiveFeeds("manual"));
   ipcMain.handle("sources:open-external", async (_event, rawUrl) => {
     const parsed = new URL(String(rawUrl || ""));
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only HTTP and HTTPS links can be opened.");
@@ -216,6 +266,8 @@ app.whenReady().then(() => {
     const result = db.prepare("DELETE FROM sources WHERE id=?").run(Number(id));
     return { deleted: result.changes > 0 };
   });
+  scheduleCollection();
+  setTimeout(() => { collectAllActiveFeeds("startup").catch(() => {}); }, 5000);
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
