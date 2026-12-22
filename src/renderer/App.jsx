@@ -243,7 +243,7 @@ export default function App() {
     if (!selectedProject) return;
     setRenderBusy(true); setRenderMessage(""); setRenderPath("");
     try {
-      const result = await window.studio.renderProjectVideo({projectId:selectedProject.id});
+      const result = await window.studio.renderProjectVideo({projectId:selectedProject.id,subtitleSrt});
       if (result.canceled) setRenderMessage("Video render ကို ပယ်ဖျက်လိုက်ပါတယ်။");
       else {
         setRenderPath(result.output_path || "");
@@ -254,7 +254,7 @@ export default function App() {
   }
   async function openRenderedVideo() {
     if (!renderPath) return;
-    try { await window.studio.openExternal("file:///" + renderPath.replace(/\\\\/g,"/")); }
+    try { await window.studio.openProjectVideo({filePath:renderPath}); }
     catch (err) { setRenderMessage(err.message || "Could not open rendered video."); }
   }
 
@@ -371,7 +371,7 @@ export default function App() {
                 {visualMessage && <p className="story-analysis-message">{visualMessage}</p>}
                 <div className="video-visual-list">{projectVisuals.length ? projectVisuals.map((visual,index) => <div className="video-visual-item" key={visual.id}><span>{String(index+1).padStart(2,"0")}</span><b title={visual.original_name}>{visual.original_name}</b><button className="text-button" disabled={visualBusy || renderBusy} onClick={() => removeProjectVisual(visual.id)}>Remove</button></div>) : <p className="project-story-empty">No still images imported. Add licensed or owned images to build the recap slideshow.</p>}</div>
                 {renderMessage && <p className="story-analysis-message">{renderMessage}</p>}
-                {renderPath && <small className="narration-path">Rendered MP4: {renderPath}</small>}
+                {renderPath && <div className="render-output"><small className="narration-path">Rendered MP4: {renderPath}</small><button className="secondary-button" onClick={openRenderedVideo}>Open rendered video</button></div>}
                 <p className="narration-note">1080p · 30 fps · H.264/AAC · Myanmar SRT burned into video. Each still image is shown for an equal share of the narration duration. FFmpeg with libass subtitles and libx264 is required; rendering is CPU-based and may take time.</p>
               </div>
               <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
