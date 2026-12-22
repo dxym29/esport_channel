@@ -839,6 +839,7 @@ app.whenReady().then(() => {
             response = await youtubeRequest(sessionUrl, {method:"PUT",headers:{Authorization:"Bearer "+accessToken,"Content-Type":mimeType,"Content-Length":String(length),"Content-Range":"bytes "+offset+"-"+(offset+length-1)+"/"+stat.size}}, chunk);
             if (response.status === 308 || (response.status >= 200 && response.status < 300)) break;
             if (response.status === 401) throw new Error("YouTube access token expired or was rejected. Retry the upload.");
+            if (response.status === 404 || response.status === 410) { deleteYouTubeSecret(sessionKey); throw new Error("The saved YouTube upload session expired. Click Upload again to start a fresh resumable session."); }
             if (response.status >= 500 || response.status === 429) throw new Error("Temporary YouTube upload error HTTP "+response.status);
             throw new Error("YouTube upload failed HTTP "+response.status+": "+String(response.body||"").slice(0,700));
           } catch (error) { lastError=error; if (attempt===4) throw error; await new Promise(resolve=>setTimeout(resolve,Math.min(1000*(2**attempt),8000))); }
