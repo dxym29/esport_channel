@@ -29,6 +29,23 @@ Default model: `gemini-3.8-flash`. You can change it with `GEMINI_MODEL`. If a r
 
 The Gemini API call is made directly from the Electron main process over HTTPS. The API key is sent in the request header and is not stored in the SQLite database or renderer UI. API usage may incur charges or be subject to free-tier limits under your Google AI Studio account; check your account's current usage and billing before repeated generation.
 
+## YouTube account connection (OAuth setup)
+
+The publishing workspace can connect a Google account using the installed-app OAuth flow. This connection currently establishes and securely stores the authorization needed for the next upload stage; it does not upload a video yet.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project and enable **YouTube Data API v3**.
+2. Configure the OAuth consent screen. Add your Google account as a test user while the app is in Testing mode.
+3. Create an OAuth client ID with application type **Desktop app**. Copy its Client ID and Client Secret.
+4. Add these values to the repository-root `.env` file (never commit or share `.env`):
+   ```dotenv
+   GOOGLE_CLIENT_ID=your-desktop-oauth-client-id
+   GOOGLE_CLIENT_SECRET=your-desktop-oauth-client-secret
+   ```
+5. Restart with `npm run start`, open a recap project, and use **Connect YouTube account** in the publishing panel. Sign in to the intended channel owner account and grant the YouTube upload permission.
+6. The refresh token is encrypted with Electron/Windows secure storage before being saved in the local SQLite settings table. If secure storage is unavailable, the app refuses to save the token.
+
+Disconnect removes the app's locally stored encrypted token; it does not revoke the app from the Google Account security page. OAuth setup alone does not mean a video has been uploaded. The next publishing stage must enforce current-video QC approval and resumable upload before reporting success.
+
 ## Local Myanmar narration (Nara Mini v1)
 
 The project workspace includes an offline CPU narration stage using [Nara Mini v1](https://huggingface.co/YeeNyunn/nara-mini-v1), an Apache-2.0 Burmese/English TTS model with four preset voices (Shoon, Thazin, Ko Banyar, Htet Myat). Audio is generated locally as 24 kHz mono WAV; no narration text is sent to a cloud TTS API. First-time setup downloads the model and Python dependencies once.
