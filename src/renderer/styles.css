@@ -188,3 +188,20 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .story-claims{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.story-claims span{font-size:8px;color:#d8bd91;border:1px solid #51432e;background:#211e19;border-radius:4px;padding:5px 7px}
 
 .story-state.multiple_score_candidates_review{border-color:#66502e;background:#302619;color:#e6b66e}
+
+/* Per-source evidence review */
+.story-evidence{margin-top:9px;border:1px solid #303946;border-radius:6px;background:#101720;padding:8px 10px}
+.story-evidence summary{cursor:pointer;color:#d7ad70;font-size:9px;font-weight:600;list-style-position:inside}
+.story-evidence-list{display:grid;gap:8px;margin-top:9px}
+.story-evidence-item{padding:9px 10px;border:1px solid #283340;border-radius:5px;background:#141c26;min-width:0}
+.story-evidence-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.story-evidence-heading b{font-size:9px;color:#e0e6ed}
+.evidence-status{font-size:7px;letter-spacing:.6px;border-radius:4px;padding:4px 6px;border:1px solid #39424f;color:#b6c1ce;background:#202731}
+.evidence-status.fetched{border-color:#2c5743;background:#172b22;color:#8fd0a8}
+.evidence-status.failed{border-color:#754444;background:#321e21;color:#f0a3a3}
+.evidence-status.snippet{border-color:#66502e;background:#302619;color:#e6b66e}
+.story-evidence-title{font-size:9px;color:#d4dce6;margin-top:7px}
+.story-evidence-item>small{display:block;font-size:8px;color:#788696;margin-top:4px}
+.story-evidence-excerpt{font-size:9px;line-height:1.55;color:#a8b3c1;margin:7px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.story-evidence-error{font-size:8px;color:#e39b9b;margin:6px 0 0;overflow-wrap:anywhere}
+.story-evidence-note{font-size:8px;color:#8a96a5;margin:9px 0 0}
