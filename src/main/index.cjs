@@ -785,7 +785,7 @@ async function generateEditorialVisualCards(projectId) {
     WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id
   `).all(id);
   if (!storyRows.length) throw new Error("No selected stories are available for visual-card generation.");
-  const sections = [...scriptText.matchAll(/သတင်း\s+\\d+\s+—\s*([^\n]+)\n([\s\\S]*?)(?=\nသတင်း\s+\\d+\s+—|\nအပိတ်|$)/g)];
+  const sections = [...scriptText.matchAll(/သတင်း\s+\d+\s+—\s*([^\n]+)\n([\s\S]*?)(?=\nသတင်း\s+\d+\s+—|\nအပိတ်|$)/g)];
   const escapeHtml = value => String(value || "").replace(/[&<>"']/g, char => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[char]));
   const cards = [];
   cards.push({ storyId: storyRows[0].id, kicker:"CS2 DAILY RECAP", title:project.title, body:"ယနေ့ Counter-Strike 2 ပြိုင်ပွဲလောကမှ အရေးကြီးဆုံးအကြောင်းအရာများကို စုစည်းတင်ဆက်ထားပါတယ်။", kind:"opening" });
