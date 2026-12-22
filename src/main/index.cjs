@@ -339,6 +339,77 @@ function splitNarrationChunks(text, maxChars = 5500) {
   return chunks;
 }
 
+function splitNarrationAudioSegments(text, maxChars = 900) {
+  const segments = [];
+  let current = "";
+  const sentences = String(text || "").replace(/\r/g, "").split(/\n+/)
+    .flatMap(paragraph => paragraph.match(/[^။.!?]+[။.!?]?/g) || [paragraph]);
+  for (const raw of sentences) {
+    let part = raw.trim();
+    if (!part) continue;
+    while ([...part].length > maxChars) {
+      if (current) { segments.push(current); current = ""; }
+      const chars = [...part];
+      let cut = chars.slice(0, maxChars).join("").lastIndexOf(" ");
+      if (cut < Math.floor(maxChars * 0.6)) cut = maxChars;
+      segments.push(chars.slice(0, cut).join("").trim());
+      part = chars.slice(cut).join("").trim();
+    }
+    if (!part) continue;
+    if (current && [...current].length + [...part].length + 1 > maxChars) {
+      segments.push(current);
+      current = part;
+    } else current = current ? current + " " + part : part;
+  }
+  if (current) segments.push(current);
+  return segments;
+}
+
+function splitAudioCaptionLines(text, maxChars = 96) {
+  const lines = [];
+  const sentences = String(text || "").match(/[^။.!?]+[။.!?]?/g) || [String(text || "")];
+  for (const raw of sentences) {
+    let remaining = raw.trim();
+    while ([...remaining].length > maxChars) {
+      const chars = [...remaining];
+      let cut = chars.slice(0, maxChars).join("").lastIndexOf(" ");
+      if (cut < Math.floor(maxChars * 0.55)) cut = maxChars;
+      lines.push(chars.slice(0, cut).join("").trim());
+      remaining = chars.slice(cut).join("").trim();
+    }
+    if (remaining) lines.push(remaining);
+  }
+  return lines;
+}
+
+function buildAudioAlignedSrt(segments, durations) {
+  if (!Array.isArray(segments) || !Array.isArray(durations) || segments.length !== durations.length) {
+    throw new Error("Audio timing data does not match the generated narration segments.");
+  }
+  const entries = [];
+  let cursor = 0;
+  for (let index = 0; index < segments.length; index++) {
+    const duration = Number(durations[index]);
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error("Invalid WAV segment duration at segment " + (index + 1) + ".");
+    const captions = splitAudioCaptionLines(segments[index]);
+    if (!captions.length) { cursor += duration; continue; }
+    const weights = captions.map(line => Math.max(1, [...line].length + (/[။.!?]$/.test(line) ? 8 : 0)));
+    const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+    const gap = Math.min(0.06, duration / Math.max(1, captions.length * 4));
+    const usable = Math.max(0.05, duration - gap * Math.max(0, captions.length - 1));
+    let segmentCursor = cursor;
+    captions.forEach((line, captionIndex) => {
+      const cueDuration = usable * weights[captionIndex] / totalWeight;
+      const start = segmentCursor;
+      const end = captionIndex === captions.length - 1 ? cursor + duration : Math.min(cursor + duration, start + cueDuration);
+      entries.push((entries.length + 1) + "\n" + formatSrtTime(Math.round(start * 1000)) + " --> " + formatSrtTime(Math.round(end * 1000)) + "\n" + line);
+      segmentCursor = end + gap;
+    });
+    cursor += duration;
+  }
+  return entries.join("\n\n");
+}
+
 function buildNarrationText(scriptText) {
   return String(scriptText || "").replace(/\r/g,"").split(/\n+/).map(line=>line.trim())
     .filter(line=>line && !/^CS2\s+RECAP\b/i.test(line) && !/^အခြေအနေ\s*:/i.test(line)
@@ -693,7 +764,7 @@ app.whenReady().then(() => {
     const save = await dialog.showSaveDialog(mainWindow,{title:"Save Myanmar narration audio",defaultPath:safeName+"-"+voice+".wav",filters:[{name:"WAV audio",extensions:["wav"]}]});
     if (save.canceled || !save.filePath) return {canceled:true};
     const outputPath = path.resolve(save.filePath);
-    const chunks=splitNarrationChunks(scriptText,5500);
+    const chunks=splitNarrationAudioSegments(scriptText,900);
     if (!chunks.length) throw new Error("No narration text remained after removing headings.");
     const tempDir=fs.mkdtempSync(path.join(app.getPath("temp"),"cs2-narration-"));
     const chunkFiles=[];
@@ -705,7 +776,7 @@ app.whenReady().then(() => {
       child.stdout.on("data",chunk=>{stdout=(stdout+chunk.toString()).slice(-3000);});
       child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-5000);});
       child.on("error",error=>finish(new Error("Could not start Python ("+python+"): "+error.message)));
-      child.on("close",code=>code===0?finish():finish(new Error(label+" failed (exit "+code+"). "+(stderr||stdout||"No diagnostic output."))));
+      child.on("close",code=>code===0?resolve(stdout.trim()):finish(new Error(label+" failed (exit "+code+"). "+(stderr||stdout||"No diagnostic output."))));
     });
     try {
       for (let index=0;index<chunks.length;index++) {
@@ -715,29 +786,38 @@ app.whenReady().then(() => {
         chunkFiles.push(partPath);
       }
       const mergeCode = [
-        "import sys, wave",
+        "import sys, wave, json",
         "out = sys.argv[1]",
         "files = sys.argv[2:]",
+        "durations = []",
         "with wave.open(files[0], 'rb') as first:",
         "    params = first.getparams()",
         "    with wave.open(out, 'wb') as dst:",
         "        dst.setparams(params)",
-        "        dst.writeframes(first.readframes(first.getnframes()))",
-        "        for name in files[1:] :",
+        "        frames = first.readframes(first.getnframes())",
+        "        dst.writeframes(frames)",
+        "        durations.append(first.getnframes() / first.getframerate())",
+        "        for name in files[1:]:",
         "            with wave.open(name, 'rb') as part:",
         "                if part.getparams()[:4] != params[:4]:",
         "                    raise SystemExit('WAV chunk format mismatch: ' + name)",
         "                dst.writeframes(part.readframes(part.getnframes()))",
+        "                durations.append(part.getnframes() / part.getframerate())",
+        "print(json.dumps({'durations': durations}, separators=(',', ':')))",
       ].join("\n");
-      await runPython(["-c",mergeCode,outputPath,...chunkFiles],"Narration WAV merge");
+      const mergeOutput = await runPython(["-c",mergeCode,outputPath,...chunkFiles],"Narration WAV merge");
       if(!fs.existsSync(outputPath)||fs.statSync(outputPath).size<1000) throw new Error("Narration WAV merge did not produce a valid output file.");
+      let mergeTiming;
+      try { mergeTiming = JSON.parse(mergeOutput.split(/\\r?\\n/).filter(Boolean).at(-1) || "{}"); }
+      catch { throw new Error("Narration WAV merge completed, but segment timing data could not be read."); }
+      const subtitleSrt = buildAudioAlignedSrt(chunks,mergeTiming.durations);
     } finally {
       try { fs.rmSync(tempDir,{recursive:true,force:true}); } catch {}
     }
-    db.prepare(`INSERT INTO project_scripts (project_id,script_text,audio_path,audio_voice,audio_generated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)
-      ON CONFLICT(project_id) DO UPDATE SET audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,sourceScriptText,outputPath,voice);
+    db.prepare(`INSERT INTO project_scripts (project_id,script_text,subtitle_srt,audio_path,audio_voice,audio_generated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)
+      ON CONFLICT(project_id) DO UPDATE SET subtitle_srt=excluded.subtitle_srt,audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,sourceScriptText,subtitleSrt,outputPath,voice);
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
-    return {canceled:false,audio_path:outputPath,audio_voice:voice};
+    return {canceled:false,audio_path:outputPath,audio_voice:voice,subtitle_srt:subtitleSrt,subtitle_cue_count:subtitleSrt.split(/\\n\\n/).length};
   });
   ipcMain.handle("projects:audio:open", async (_event, payload) => {
     const projectId=Number(payload?.projectId);
