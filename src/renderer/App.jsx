@@ -33,6 +33,9 @@ export default function App() {
   const [narrationBusy, setNarrationBusy] = useState(false);
   const [narrationMessage, setNarrationMessage] = useState("");
   const [projectVisuals, setProjectVisuals] = useState([]);
+  const [videoSources,setVideoSources] = useState([]);
+  const [videoSourceBusy,setVideoSourceBusy] = useState(false);
+  const [videoSourceMessage,setVideoSourceMessage] = useState("");
   const [visualBusy, setVisualBusy] = useState(false);
   const [visualMessage, setVisualMessage] = useState("");
   const [renderBusy, setRenderBusy] = useState(false);
@@ -253,6 +256,17 @@ export default function App() {
     if (!selectedProject || !narrationPath) return;
     try { await window.studio.openProjectAudio({projectId:selectedProject.id}); }
     catch (err) { setNarrationMessage(err.message || "Could not open narration audio."); }
+  }
+
+  async function searchProjectVideoSources() {
+    if (!selectedProject) return;
+    setVideoSourceBusy(true);setVideoSourceMessage("");setVideoSources([]);
+    try {
+      const result=await window.studio.searchProjectVideoSources(selectedProject.id);
+      setVideoSources(result.items||[]);
+      setVideoSourceMessage("သတင်း "+Number(result.stories_searched||0)+" ပုဒ်အတွက် Creative Commons filter ဖြင့် ရှာဖွေပြီး "+Number(result.found||0)+" clips တွေ့ရှိခဲ့သည်။"+(result.failed?" · "+result.failed+" ရှာဖွေမှု မအောင်မြင်":""));
+    } catch(err) {setVideoSourceMessage(err.message||"Video source discovery failed.");}
+    finally {setVideoSourceBusy(false);}
   }
 
   async function addProjectVisuals() {
@@ -503,6 +517,12 @@ export default function App() {
               </div>
               <div className="video-render-panel">
                 <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Import only footage and images you own or are licensed to use. Files are copied into this project's local media folder.</small></div><div className="script-actions"><button className="secondary-button" disabled={visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
+                <div className="video-source-discovery">
+                  <div className="subtitle-heading"><div><b>Automatic CS2 highlight discovery</b><small>ရွေးထားသော သတင်းများနှင့်ကိုက်ညီသည့် Creative Commons filter ပါသော YouTube clips များကို ရှာဖွေမည်။</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy || !projectStories.length} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching clips…" : "Find highlight clips"}</button></div>
+                  {videoSourceMessage && <p className="story-analysis-message">{videoSourceMessage}</p>}
+                  {videoSources.length>0 && <div className="video-source-results">{videoSources.map(item=><div className="video-source-result" key={item.video_id}>{item.thumbnail_url && <img src={item.thumbnail_url} alt="" loading="lazy"/>}<div><b>{item.title}</b><small>{item.story_title} · {item.channel_title} · {item.license}</small><small>{item.description}</small><button className="text-button" onClick={()=>window.studio.openExternal(item.url)}>Open source ↗</button></div></div>)}</div>}
+                  <p className="narration-note">ရှာဖွေမှုသည် Creative Commons filter ကိုသာ အသုံးပြုသည်။ YouTube ၏ label တစ်ခုတည်းက ခွင့်ပြုချက်ကို အာမမခံပါ။ Channel ပိုင်ရှင်၊ license အထောက်အထားနှင့် အသုံးပြုခွင့်ကို သီးခြားစစ်ပါ။ Tool သည် clip ကို အလိုအလျောက် download မလုပ်ပါ။ ခွင့်ပြုချက်ရှိသော local media ကိုသာ Import လုပ်ပါ။</p>
+                </div>
                 {visualMessage && <p className="story-analysis-message">{visualMessage}</p>}
                 <div className="video-visual-list">{projectVisuals.length ? projectVisuals.map((visual,index) => <div className="video-visual-item" key={visual.id}><span>{String(index+1).padStart(2,"0")}</span><b title={visual.original_name}>{visual.media_type === "video" ? "▶ " : "▧ "}{visual.original_name}</b><label className="timeline-time-field">Story<select data-story-id defaultValue={visual.story_candidate_id == null ? "" : String(visual.story_candidate_id)} disabled={visualBusy || renderBusy}><option value="">Unassigned</option>{projectStories.map(story => <option key={story.id} value={story.id}>{story.selection_rank}. {story.title}</option>)}</select></label><label className="timeline-time-field">Transition<select data-transition-type defaultValue={visual.transition_type || "cut"} disabled={visualBusy || renderBusy}><option value="cut">Cut</option><option value="fade">Fade through black</option></select></label><label className="timeline-time-field">Start (s)<input data-timing-start type="number" min="0" max="86400" step="0.1" defaultValue={Number(visual.start_seconds || 0)} disabled={visualBusy || renderBusy || visual.media_type !== "video"} title="Video source in-point in seconds" /></label><label className="timeline-time-field">Duration (s)<input data-timing-duration type="number" min="0" max="86400" step="0.1" defaultValue={Number(visual.duration_seconds || 0)} disabled={visualBusy || renderBusy} title="0 means automatically divide remaining narration time" /></label><button className="text-button" disabled={visualBusy || renderBusy} onClick={event => saveProjectVisualTiming(visual.id,event)}>Save scene</button><button className="text-button" disabled={visualBusy || renderBusy || index===0} onClick={() => moveProjectVisual(visual.id,"up")}>↑</button><button className="text-button" disabled={visualBusy || renderBusy || index===projectVisuals.length-1} onClick={() => moveProjectVisual(visual.id,"down")}>↓</button><button className="text-button" disabled={visualBusy || renderBusy} onClick={() => removeProjectVisual(visual.id)}>Remove</button></div>) : <p className="project-story-empty">No timeline media imported. Add owned or licensed CS2 clips and images.</p>}</div>
                 {renderMessage && <p className="story-analysis-message">{renderMessage}</p>}
