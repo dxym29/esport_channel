@@ -114,8 +114,8 @@ function geminiFallbackModels() {
 
 function isRetryableGeminiError(error) {
   const message = String(error?.message || error || "");
-  if (/HTTP (?:400|401|403)\\b/i.test(message)) return false;
-  return /HTTP (?:404|408|409|429|500|502|503|504)\\b|timed out|connection failed|unreadable response|no script text|not valid JSON|socket hang up|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(message);
+  if (/HTTP (?:400|401|403)\b/i.test(message)) return false;
+  return /HTTP (?:404|408|409|429|500|502|503|504)\b|timed out|connection failed|unreadable response|no script text|not valid JSON|socket hang up|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(message);
 }
 
 async function requestGeminiJson(prompt) {
@@ -131,7 +131,7 @@ async function requestGeminiJson(prompt) {
       failures.push(model + ": " + String(error.message || error));
       if (!isRetryableGeminiError(error) || index === models.length - 1) {
         throw new Error("Gemini model chain stopped at " + model + ". " + String(error.message || error) +
-          (failures.length > 1 ? "\\nFallback history: " + failures.slice(0, -1).join(" | ") : ""));
+          (failures.length > 1 ? "\nFallback history: " + failures.slice(0, -1).join(" | ") : ""));
       }
     }
   }
