@@ -186,3 +186,5 @@ h1{font:600 31px 'Space Grotesk';letter-spacing:-.9px;margin-bottom:7px;color:#f
 .story-state.single_source,.story-state.needs_sources{border-color:#66502e;background:#302619;color:#e6b66e}
 
 .story-claims{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.story-claims span{font-size:8px;color:#d8bd91;border:1px solid #51432e;background:#211e19;border-radius:4px;padding:5px 7px}
+
+.story-state.multiple_score_candidates_review{border-color:#66502e;background:#302619;color:#e6b66e}
