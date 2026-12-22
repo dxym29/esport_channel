@@ -27,7 +27,7 @@ npm run start
 - Persistent RSS / Atom source library with duplicate-safe local collection
 - Cross-source story inbox with canonical URL deduplication
 - Local CS2 relevance triage, story category, priority score, confidence, and review filters
-- Cross-source evidence triage with distinct feed-domain counts and cautious score-conflict flags; it does not certify facts
+- Cross-source evidence triage using linked article URLs, cautious score-candidate extraction, and disagreement flags; it does not certify facts
 - Automatic RSS collection on app startup and at a configurable interval (default: 15 minutes); runs while the desktop app is open
 - Collection run history and per-source error logging
 - Dashboard shell for the planned analysis, narration, rendering, and review workflow
@@ -42,4 +42,4 @@ The database is not stored in the repository folder.
 
 ## Important
 
-The current dashboard is a foundation, not a completed automated video pipeline. The current automation foundation collects active RSS / Atom sources, groups duplicate URLs across sources, and applies a lightweight local keyword-based CS2 relevance/category/priority triage. This triage is a heuristic only; it does not verify facts or replace editorial review. CS2 demo parsing, independent-source validation and full fact checks, AI story selection, Myanmar scripting and TTS, FFmpeg rendering, the human QC queue, and YouTube publishing remain separate implementation stages. Publishing must remain approval-gated. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented yet.
+The current dashboard is a foundation, not a completed automated video pipeline. The current automation foundation collects active RSS / Atom sources, groups duplicate URLs across sources, and applies a lightweight local keyword-based CS2 relevance/category/priority triage. This triage is a heuristic only; it does not verify facts or replace editorial review. CS2 demo parsing, full independent-source validation and fact checks, AI story selection, Myanmar scripting and TTS, FFmpeg rendering, the human QC queue, and YouTube publishing remain separate implementation stages. Publishing must remain approval-gated. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented yet.
