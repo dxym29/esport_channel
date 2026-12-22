@@ -25,6 +25,9 @@ export default function App() {
   const [sourceDraft, setSourceDraft] = useState(blankSource);
   const [sourceModal, setSourceModal] = useState(false);
   const [error, setError] = useState("");
+  const [automationSettings, setAutomationSettings] = useState({ auto_collect: true, collect_interval_minutes: 15 });
+  const [automationMessage, setAutomationMessage] = useState("");
+  const [automationBusy, setAutomationBusy] = useState(false);
 
   async function refresh() {
     try {
@@ -34,7 +37,26 @@ export default function App() {
       setStatus(appStatus); setProjects(rows); setSources(sourceRows);
     } catch (err) { setStatus({ database: "error", error: err.message }); }
   }
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    refresh();
+    window.studio.getAutomationSettings().then(setAutomationSettings).catch(err => setAutomationMessage(err.message || "Could not load automation settings."));
+  }, []);
+
+  async function saveAutomationSettings(event) {
+    event.preventDefault(); setAutomationMessage("");
+    try {
+      const saved = await window.studio.saveAutomationSettings(automationSettings);
+      setAutomationSettings(saved); setAutomationMessage("Automatic source collection settings saved.");
+    } catch (err) { setAutomationMessage(err.message || "Could not save settings."); }
+  }
+  async function runCollectionNow() {
+    setAutomationBusy(true); setAutomationMessage("");
+    try {
+      const result = await window.studio.runCollectionNow();
+      setAutomationMessage(`Checked ${result.sources} feeds · ${result.added} new items · ${result.failed} failed.`);
+    } catch (err) { setAutomationMessage(err.message || "Collection failed."); }
+    finally { setAutomationBusy(false); }
+  }
 
   async function openProject(project) {
     try {
@@ -119,7 +141,22 @@ export default function App() {
               <div className="source-list">{sources.map(source => <div className="source-row" key={source.id}><div className="source-symbol"><Radio size={17} /></div><div className="source-info"><div className="source-title"><b>{source.name}</b><span className={source.status === "active" ? "source-state active" : "source-state paused"}>{source.status}</span></div><small>{source.source_type}{source.url ? " · " + source.url : ""}</small>{source.notes && <p>{source.notes}</p>}</div><div className="source-actions"><SourceFeed source={source} />{source.url && <button className="icon-button" title="Open source" onClick={() => window.studio.openExternal(source.url)}><ExternalLink size={15} /></button>}<button className="icon-button" title={source.status === "active" ? "Edit / pause" : "Edit / activate"} onClick={() => openSource(source)}>{source.status === "active" ? <Pause size={15} /> : <Play size={15} />}</button><button className="icon-button" title="Edit source" onClick={() => openSource(source)}><Pencil size={15} /></button><button className="icon-button danger-button" title="Delete source" onClick={() => removeSource(source)}><Trash2 size={15} /></button></div></div>)}</div>}
           </div>}
 
-          {page !== "Dashboard" && page !== "Projects" && page !== "Sources" && <div className="panel placeholder-panel"><div className="empty-icon"><Radio size={25} /></div><h2>{page} module</h2><p>This module will be added in its own implementation stage. Existing project and database foundations remain intact.</p></div>}
+          {page === "Settings" && <div className="panel full-panel automation-settings">
+            <div className="panel-heading"><div><h2>Automation controls</h2><p>Background collection runs locally while this desktop app is open.</p></div><span className="tag">LOCAL AUTOMATION</span></div>
+            <form onSubmit={saveAutomationSettings}>
+              <label className="automation-toggle"><input type="checkbox" checked={automationSettings.auto_collect} onChange={e => setAutomationSettings({ ...automationSettings, auto_collect: e.target.checked })} /><span><b>Enable automatic RSS collection</b><small>Fetch active RSS / Atom sources automatically after startup and on the selected interval.</small></span></label>
+              <label className="automation-field">COLLECTION INTERVAL
+                <select value={automationSettings.collect_interval_minutes} onChange={e => setAutomationSettings({ ...automationSettings, collect_interval_minutes: Number(e.target.value) })}>
+                  <option value={5}>Every 5 minutes</option><option value={10}>Every 10 minutes</option><option value={15}>Every 15 minutes</option><option value={30}>Every 30 minutes</option><option value={60}>Every hour</option><option value={180}>Every 3 hours</option><option value={360}>Every 6 hours</option><option value={720}>Every 12 hours</option><option value={1440}>Once a day</option>
+                </select>
+              </label>
+              <div className="automation-actions"><button className="primary-button" type="submit">Save automation settings</button><button className="secondary-button" type="button" disabled={automationBusy} onClick={runCollectionNow}>{automationBusy ? "Collecting…" : "Run collection now"}</button></div>
+            </form>
+            {automationMessage && <p className="automation-message">{automationMessage}</p>}
+            <div className="automation-footnote"><ShieldCheck size={16} /> This stage only collects and deduplicates feed entries. It does not publish anything. QC approval remains mandatory for publishing.</div>
+          </div>}
+          {page === "Review Queue" && <div className="panel placeholder-panel"><div className="empty-icon"><ShieldCheck size={25} /></div><h2>Human QC review</h2><p>All generated content will wait here for your review. Nothing will be published until you approve it.</p></div>}
+          {page !== "Dashboard" && page !== "Projects" && page !== "Sources" && page !== "Settings" && page !== "Review Queue" && <div className="panel placeholder-panel"><div className="empty-icon"><Radio size={25} /></div><h2>{page} module</h2><p>This module will be added in its own implementation stage. Existing project and database foundations remain intact.</p></div>}
         </div>
       </main>
       {showCreate && <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setShowCreate(false)}><form className="modal" onSubmit={createProject}><div className="modal-kicker">NEW WORKSPACE</div><h2>Create a recap project</h2><p>Start a workspace for a tournament, match, player story, or daily CS2 recap.</p><label htmlFor="project-title">PROJECT NAME</label><input id="project-title" autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. BLAST Premier — Daily Recap" /><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreate(false)}>Cancel</button><button className="primary-button" type="submit" disabled={!title.trim()}>Create project</button></div></form></div>}
