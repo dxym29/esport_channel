@@ -151,6 +151,9 @@ export default function App() {
       setSelectedProject(fullProject);
       setProjectStories(await window.studio.listProjectStories(project.id));
       const savedScript = await window.studio.getProjectScript(project.id);
+      setProjectVisuals(await window.studio.listProjectVisuals(project.id));
+      setRenderPath(savedScript?.video_path || "");
+      setRenderMessage(savedScript?.video_path ? "Previously rendered MP4 is saved for this project." : "");
       setProjectScript(savedScript?.script_text || "");
       setSubtitleSrt(savedScript?.subtitle_srt || "");
       setNarrationPath(savedScript?.audio_path || "");
@@ -169,6 +172,7 @@ export default function App() {
       const result = await window.studio.generateProjectScript(selectedProject.id);
       setProjectScript(result.script_text || "");
       setNarrationPath(result.audio_path || "");
+      setRenderPath(result.video_path || "");
       try { setScriptSources(JSON.parse(result.sources_json || "[]")); } catch { setScriptSources([]); }
       setScriptMessage("Gemini (" + (result.model || "Gemini") + ") ဖြင့် မြန်မာဇာတ်ညွှန်း ထုတ်ပြီးပါပြီ။ သတင်း " + Number(result.generated_story_count || 0) + " ပုဒ် ပါဝင်ပြီး " + Number(result.omitted_story_count || 0) + " ပုဒ် ချန်လှပ်ထားသည်။ အချက်အလက် QC လုပ်ရန်လိုပါသေးသည်။");
     } catch (err) { setScriptMessage(err.message || "Script generation failed."); }
@@ -181,6 +185,7 @@ export default function App() {
       const result = await window.studio.saveProjectScript({ projectId:selectedProject.id,scriptText:projectScript });
       setProjectScript(result.script_text || "");
       setNarrationPath(result.audio_path || "");
+      setRenderPath(result.video_path || "");
       setNarrationMessage(result.audio_path ? "ယခင်အသံဖိုင်ကို ထိန်းသိမ်းထားသည်။" : "Script ပြောင်းလဲသွားသဖြင့် ယခင်အသံဖိုင်ကို အသစ်ပြန်ထုတ်ရန်လိုသည်။");
       setScriptMessage("Script ကို local database ထဲ သိမ်းပြီးပါပြီ။");
     } catch (err) { setScriptMessage(err.message || "Could not save script."); }
@@ -193,6 +198,7 @@ export default function App() {
     try {
       const result = await window.studio.generateProjectSubtitles({ projectId:selectedProject.id,scriptText:projectScript });
       setSubtitleSrt(result.subtitle_srt || "");
+      setRenderPath("");
       setSubtitleMessage("ခန့်မှန်းအချိန်နဲ့ subtitle cue " + result.cue_count + " ခု ဖန်တီးပြီးပါပြီ။ Voice နဲ့ ထပ်ချိန်ညှိရန်လိုပါသေးတယ်။");
     } catch (err) { setSubtitleMessage(err.message || "Subtitle generation failed."); }
     finally { setScriptBusy(false); }
