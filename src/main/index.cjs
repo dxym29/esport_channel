@@ -91,6 +91,41 @@ function requestFeedText(url, redirects = 0) {
   });
 }
 
+const CS2_RULES = [
+  { category: "Match result", weight: 5, terms: ["match result", "match win", "defeated", "beat ", "swept", "2-0", "2-1", "3-0", "3-1", "map score", "playoff", "grand final", "semi-final", "quarter-final"] },
+  { category: "Roster & transfers", weight: 5, terms: ["roster", "transfers", "transfer", "signed", "signing", "benched", "benching", "stand-in", "joins ", "joined ", "depart", "leaves ", "replaced"] },
+  { category: "Tournament", weight: 4, terms: ["tournament", "championship", "major", "blast", "esl pro league", "iem ", "pgl ", "cologne", "katowice", "dreamhack", "qualifier", "group stage"] },
+  { category: "Player & team", weight: 3, terms: ["team ", "player", "coach", "captain", "awper", "rifler", "igl", "hltv", "vitality", "natus vincere", "navi", "faze", "g2 esports", "spirit", "mouz", "liquid", "f natic", "astralis", "furia", "heroic", "cloud9", "ence", "complexity"] },
+  { category: "Game update", weight: 5, terms: ["patch notes", "game update", "update released", "release notes", "map pool", "map rotation", "anti-cheat", "vac ", "sub-tick", "subtick", "weapon balance", "counter-strike update"] },
+  { category: "Esports business", weight: 2, terms: ["sponsor", "partnership", "organization", "org ", "esports", "prize pool", "prize money", "viewership"] }
+];
+const CS2_MARKERS = ["counter-strike 2", "counter strike 2", "counter-strike", "counter strike", "cs2", "hltv", "steamcommunity.com/games/730", "app/730"];
+function classifyStory(title, description, sourceNames = "", sourceUrls = "") {
+  const text = [title, description, sourceNames, sourceUrls].join(" ").toLowerCase();
+  const matched = [];
+  let score = 0;
+  let category = "General";
+  let categoryWeight = 0;
+  for (const rule of CS2_RULES) {
+    const hits = rule.terms.filter(term => text.includes(term));
+    if (hits.length) {
+      score += rule.weight + Math.min(2, hits.length - 1);
+      matched.push(...hits);
+      if (rule.weight > categoryWeight) { category = rule.category; categoryWeight = rule.weight; }
+    }
+  }
+  const hasCs2Marker = CS2_MARKERS.some(term => text.includes(term));
+  const sourceLooksCs2 = /hltv|counter.?strike|cs2/i.test(sourceNames + " " + sourceUrls);
+  if (hasCs2Marker) score += 5;
+  else if (sourceLooksCs2) score += 3;
+  const relevance = hasCs2Marker || sourceLooksCs2
+    ? (score >= 6 ? "relevant" : "review")
+    : (score >= 7 ? "review" : "irrelevant");
+  const importance = Math.min(5, Math.max(1, Math.ceil((score + (categoryWeight >= 4 ? 2 : 0)) / 3)));
+  const confidence = hasCs2Marker ? "high" : sourceLooksCs2 ? "medium" : score >= 7 ? "low" : "none";
+  return { category, relevance, importance, confidence, score, matched_terms: [...new Set(matched)].slice(0, 20) };
+}
+
 function initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
@@ -143,6 +178,7 @@ function initializeDatabase() {
       first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    
     CREATE TABLE IF NOT EXISTS story_candidate_sources (
       candidate_id INTEGER NOT NULL,
       source_id INTEGER NOT NULL,
@@ -161,6 +197,19 @@ function initializeDatabase() {
       summary_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  const candidateColumns = new Set(db.prepare("PRAGMA table_info(story_candidates)").all().map(column => column.name));
+  const migrations = [
+    ["category", "TEXT NOT NULL DEFAULT 'Unclassified'"],
+    ["relevance", "TEXT NOT NULL DEFAULT 'pending'"],
+    ["importance", "INTEGER NOT NULL DEFAULT 0"],
+    ["confidence", "TEXT NOT NULL DEFAULT 'none'"],
+    ["relevance_score", "INTEGER NOT NULL DEFAULT 0"],
+    ["matched_terms", "TEXT NOT NULL DEFAULT '[]'"],
+    ["analyzed_at", "TEXT"]
+  ];
+  for (const [name, definition] of migrations) {
+    if (!candidateColumns.has(name)) db.exec("ALTER TABLE story_candidates ADD COLUMN " + name + " " + definition);
+  }
 }
 
 function createWindow() {
@@ -190,10 +239,28 @@ app.whenReady().then(() => {
 
   ipcMain.handle("stories:list", () => db.prepare(`
     SELECT c.*, COUNT(DISTINCT cs.source_id) AS source_count,
-      GROUP_CONCAT(DISTINCT cs.source_name) AS source_names
+      GROUP_CONCAT(DISTINCT cs.source_name) AS source_names,
+      GROUP_CONCAT(DISTINCT cs.source_url) AS source_urls
     FROM story_candidates c LEFT JOIN story_candidate_sources cs ON cs.candidate_id=c.id
     GROUP BY c.id ORDER BY COALESCE(c.published_at,c.last_seen_at) DESC,c.id DESC LIMIT 500
   `).all());
+  ipcMain.handle("stories:analyze", () => {
+    const rows = db.prepare(`SELECT c.id,c.title,c.description,
+      GROUP_CONCAT(DISTINCT cs.source_name) AS source_names,
+      GROUP_CONCAT(DISTINCT cs.source_url) AS source_urls
+      FROM story_candidates c LEFT JOIN story_candidate_sources cs ON cs.candidate_id=c.id
+      WHERE c.relevance='pending' OR c.analyzed_at IS NULL GROUP BY c.id ORDER BY c.id`).all();
+    const update = db.prepare(`UPDATE story_candidates SET category=?,relevance=?,importance=?,confidence=?,
+      relevance_score=?,matched_terms=?,analyzed_at=CURRENT_TIMESTAMP WHERE id=?`);
+    const save = db.transaction(items => {
+      for (const item of items) {
+        const result = classifyStory(item.title,item.description,item.source_names || "",item.source_urls || "");
+        update.run(result.category,result.relevance,result.importance,result.confidence,result.score,JSON.stringify(result.matched_terms),item.id);
+      }
+    });
+    save(rows);
+    return { analyzed: rows.length, total: db.prepare("SELECT COUNT(*) AS count FROM story_candidates").get().count };
+  });
   ipcMain.handle("sources:items", (_event, id) => {
     return db.prepare("SELECT * FROM source_items WHERE source_id=? ORDER BY COALESCE(published_at, collected_at) DESC, id DESC LIMIT 100").all(Number(id));
   });
