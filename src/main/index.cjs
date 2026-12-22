@@ -1373,7 +1373,7 @@ app.whenReady().then(() => {
     const findProjectItem=db.prepare("SELECT 1 FROM project_story_items WHERE project_id=? AND story_candidate_id=?");
     let rank=Number(db.prepare("SELECT COALESCE(MAX(selection_rank),0) AS n FROM project_story_items WHERE project_id=?").get(id).n);
     let addedToProject=0;
-    const selected=[];
+    let existingMomentCount=Number(db.prepare("SELECT COUNT(*) AS n FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? AND c.category LIKE '%Moment%'").get(id).n);
     for(const item of unique){
       const category=categories.find(c=>c.label===item.content_type);
       const description=["YouTube moment-discovery metadata only; the video itself has not been inspected by the app.", "Category: "+(item.content_type||"CS2 Moment"), "Channel: "+item.channel_title, "Video title: "+item.title, "Published: "+item.published_at, "Uploader description: "+item.description, "Video URL: "+item.url].join("\n");
@@ -1383,9 +1383,9 @@ app.whenReady().then(() => {
       insertSourceItem.run(source.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,"YouTube video metadata only; video frames and transcript have not been analyzed.");
       const sourceItem=findSourceItem.get(source.id,item.url);
       linkSource.run(candidate.id,source.id,sourceItem?.id||null,sourceName,item.url);
-      if(selected.length<4&&!findProjectItem.get(id,candidate.id)){
+      if(existingMomentCount<4&&!findProjectItem.get(id,candidate.id)){
         rank++;db.prepare("INSERT INTO project_story_items(project_id,story_candidate_id,selection_rank) VALUES(?,?,?)").run(id,candidate.id,rank);
-        selected.push(item);addedToProject++;
+        existingMomentCount++;addedToProject++;
       }
       item.story_id=candidate.id;
     }
