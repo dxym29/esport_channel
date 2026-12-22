@@ -211,6 +211,15 @@ function initializeDatabase() {
       FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE,
       FOREIGN KEY(source_item_id) REFERENCES source_items(id) ON DELETE SET NULL
     );
+    CREATE TABLE IF NOT EXISTS project_story_items (
+      project_id INTEGER NOT NULL,
+      story_candidate_id INTEGER NOT NULL,
+      selection_rank INTEGER NOT NULL DEFAULT 0,
+      added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(project_id, story_candidate_id),
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY(story_candidate_id) REFERENCES story_candidates(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS automation_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, stage TEXT NOT NULL, status TEXT NOT NULL,
@@ -269,6 +278,29 @@ app.whenReady().then(() => {
     if (!cleanTitle) throw new Error("Project title is required.");
     const result = db.prepare("INSERT INTO projects (title) VALUES (?)").run(cleanTitle);
     return db.prepare("SELECT * FROM projects WHERE id = ?").get(result.lastInsertRowid);
+  });
+  ipcMain.handle("projects:stories", (_event, id) => db.prepare(`
+    SELECT c.*, ps.selection_rank, COUNT(DISTINCT cs.source_id) AS source_count,
+      GROUP_CONCAT(DISTINCT cs.source_name) AS source_names
+    FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id
+    LEFT JOIN story_candidate_sources cs ON cs.candidate_id=c.id
+    WHERE ps.project_id=? GROUP BY c.id ORDER BY ps.selection_rank,c.importance DESC,c.id
+  `).all(Number(id)));
+  ipcMain.handle("projects:create-from-stories", (_event, payload) => {
+    const cleanTitle = String(payload?.title || "").trim();
+    const ids = [...new Set((Array.isArray(payload?.storyIds) ? payload.storyIds : []).map(Number).filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 20);
+    if (!cleanTitle) throw new Error("Project title is required.");
+    if (!ids.length) throw new Error("Select at least one story.");
+    const placeholders = ids.map(() => "?").join(",");
+    const eligible = db.prepare("SELECT id FROM story_candidates WHERE id IN ("+placeholders+") AND relevance IN ('relevant','review')").all(...ids);
+    if (eligible.length !== ids.length) throw new Error("One or more selected stories are no longer eligible. Refresh the story list.");
+    const create = db.transaction(() => {
+      const result = db.prepare("INSERT INTO projects (title) VALUES (?)").run(cleanTitle);
+      const insert = db.prepare("INSERT INTO project_story_items (project_id,story_candidate_id,selection_rank) VALUES (?,?,?)");
+      ids.forEach((id,index) => insert.run(result.lastInsertRowid,id,index+1));
+      return db.prepare("SELECT * FROM projects WHERE id=?").get(result.lastInsertRowid);
+    });
+    return create();
   });
   ipcMain.handle("sources:list", () => db.prepare("SELECT * FROM sources ORDER BY updated_at DESC, id DESC").all());
 
