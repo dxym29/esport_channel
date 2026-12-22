@@ -267,6 +267,16 @@ export default function App() {
     } catch (err) { setVisualMessage(err.message || "Could not save scene timing."); }
     finally { setVisualBusy(false); }
   }
+  async function arrangeProjectVisualsByStory() {
+    if (!selectedProject) return;
+    setVisualBusy(true); setVisualMessage("");
+    try {
+      setProjectVisuals(await window.studio.arrangeProjectVisualsByStory(selectedProject.id));
+      setRenderPath("");
+      setVisualMessage("သတင်းရွေးချယ်ထားသည့် အစီအစဉ်အတိုင်း Scene များကို စီပြီးပါပြီ။ သတင်းတစ်ပုဒ်တည်းက Scene များ၏ မူလအစီအစဉ်ကို ထိန်းထားသည်။");
+    } catch (err) { setVisualMessage(err.message || "Could not arrange scenes by story."); }
+    finally { setVisualBusy(false); }
+  }
   async function removeProjectVisual(visualId) {
     if (!selectedProject) return;
     setVisualBusy(true); setVisualMessage("");
@@ -403,7 +413,7 @@ export default function App() {
                 <p className="narration-note">ပထမဆုံးအသုံးပြုရန် README ရှိ Nara Mini setup ကို တစ်ကြိမ်လုပ်ပါ။ CPU ပေါ်တွင် အချိန်ကြာနိုင်ပြီး WAV ဖိုင်ကို export ပြီးမှ ပြန်နားထောင်နိုင်သည်။ Script ပြောင်းလဲပါက အသံကို ပြန်ထုတ်ပါ။</p>
               </div>
               <div className="video-render-panel">
-                <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Import only footage and images you own or are licensed to use. Files are copied into this project's local media folder.</small></div><div className="script-actions"><button className="secondary-button" disabled={visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
+                <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Import only footage and images you own or are licensed to use. Files are copied into this project's local media folder.</small></div><div className="script-actions"><button className="secondary-button" disabled={visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
                 {visualMessage && <p className="story-analysis-message">{visualMessage}</p>}
                 <div className="video-visual-list">{projectVisuals.length ? projectVisuals.map((visual,index) => <div className="video-visual-item" key={visual.id}><span>{String(index+1).padStart(2,"0")}</span><b title={visual.original_name}>{visual.media_type === "video" ? "▶ " : "▧ "}{visual.original_name}</b><label className="timeline-time-field">Story<select data-story-id defaultValue={visual.story_candidate_id == null ? "" : String(visual.story_candidate_id)} disabled={visualBusy || renderBusy}><option value="">Unassigned</option>{projectStories.map(story => <option key={story.id} value={story.id}>{story.selection_rank}. {story.title}</option>)}</select></label><label className="timeline-time-field">Transition<select data-transition-type defaultValue={visual.transition_type || "cut"} disabled={visualBusy || renderBusy}><option value="cut">Cut</option><option value="fade">Fade through black</option></select></label><label className="timeline-time-field">Start (s)<input data-timing-start type="number" min="0" max="86400" step="0.1" defaultValue={Number(visual.start_seconds || 0)} disabled={visualBusy || renderBusy || visual.media_type !== "video"} title="Video source in-point in seconds" /></label><label className="timeline-time-field">Duration (s)<input data-timing-duration type="number" min="0" max="86400" step="0.1" defaultValue={Number(visual.duration_seconds || 0)} disabled={visualBusy || renderBusy} title="0 means automatically divide remaining narration time" /></label><button className="text-button" disabled={visualBusy || renderBusy} onClick={event => saveProjectVisualTiming(visual.id,event)}>Save scene</button><button className="text-button" disabled={visualBusy || renderBusy || index===0} onClick={() => moveProjectVisual(visual.id,"up")}>↑</button><button className="text-button" disabled={visualBusy || renderBusy || index===projectVisuals.length-1} onClick={() => moveProjectVisual(visual.id,"down")}>↓</button><button className="text-button" disabled={visualBusy || renderBusy} onClick={() => removeProjectVisual(visual.id)}>Remove</button></div>) : <p className="project-story-empty">No timeline media imported. Add owned or licensed CS2 clips and images.</p>}</div>
                 {renderMessage && <p className="story-analysis-message">{renderMessage}</p>}
