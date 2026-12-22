@@ -40,6 +40,8 @@ export default function App() {
   const [visualMessage, setVisualMessage] = useState("");
   const [renderBusy, setRenderBusy] = useState(false);
   const [renderMessage, setRenderMessage] = useState("");
+  const [autoProduceBusy,setAutoProduceBusy] = useState(false);
+  const [autoProduceMessage,setAutoProduceMessage] = useState("");
   const [renderPath, setRenderPath] = useState("");
   const [shortStart,setShortStart] = useState("0");
   const [shortDuration,setShortDuration] = useState("60");
@@ -326,6 +328,38 @@ export default function App() {
     catch (err) { setVisualMessage(err.message || "Could not remove visual."); }
     finally { setVisualBusy(false); }
   }
+  async function autoProduceProject() {
+    if(!selectedProject || autoProduceBusy) return;
+    if(!projectStories.length){setAutoProduceMessage("Project ထဲမှာ ထုတ်လုပ်မယ့် Story မရှိသေးပါ။");return;}
+    if(!projectVisuals.length){setAutoProduceMessage("Timeline ထဲမှာ ကိုယ်ပိုင် သို့မဟုတ် အသုံးပြုခွင့်ရှိတဲ့ Media မရှိသေးပါ။ Rights မသေချာတဲ့ YouTube ရလဒ်တွေကို အလိုအလျောက်ယူသုံးမှာ မဟုတ်ပါ။");return;}
+    setAutoProduceBusy(true);setAutoProduceMessage("1/4 · Gemini နဲ့ မြန်မာ Recap Script ထုတ်နေသည်…");
+    setScriptMessage("");setNarrationMessage("");setRenderMessage("");setRenderPath("");
+    try{
+      const generated=await window.studio.generateProjectScript(selectedProject.id);
+      const scriptText=String(generated.script_text||"").trim();
+      if(!scriptText)throw new Error("Gemini က အသုံးပြုနိုင်တဲ့ Script မထုတ်ပေးခဲ့ပါ။");
+      setProjectScript(scriptText);
+      try{setScriptSources(JSON.parse(generated.sources_json||"[]"));}catch{setScriptSources([]);}
+      setAutoProduceMessage("2/4 · Nara Voice နဲ့ WAV + အသံအချိန်ကိုက် Subtitle ထုတ်နေသည်…");
+      const audio=await window.studio.generateProjectAudio({projectId:selectedProject.id,scriptText,voice:narrationVoice,autoSave:true});
+      if(audio.canceled||!audio.audio_path)throw new Error("Narration ထုတ်လုပ်မှုကို ပယ်ဖျက်လိုက်ပါတယ်။");
+      setNarrationPath(audio.audio_path);
+      setSubtitleSrt(audio.subtitle_srt||"");
+      setSubtitleMessage("Nara WAV တကယ့်ကြာချိန်အပေါ် အခြေခံပြီး Subtitle ကို အလိုအလျောက်ချိန်ညှိပြီးပါပြီ။");
+      setAutoProduceMessage("3/4 · Story အစီအစဉ်အတိုင်း Scene စီပြီး Auto Edit / MP4 Render လုပ်နေသည်…");
+      const arranged=await window.studio.arrangeProjectVisualsByStory(selectedProject.id);
+      setProjectVisuals(arranged||[]);
+      const rendered=await window.studio.renderProjectVideo({projectId:selectedProject.id,subtitleSrt:audio.subtitle_srt||"",autoSave:true});
+      if(rendered.canceled||!rendered.output_path)throw new Error("MP4 Render ကို ပယ်ဖျက်လိုက်ပါတယ်။");
+      setRenderPath(rendered.output_path);
+      setRenderMessage("MP4 render ပြီးပါပြီ · "+Number(rendered.video_count||0)+" video clips · "+Number(rendered.image_count||0)+" still images · "+Math.round(Number(rendered.duration_seconds||0))+" seconds.");
+      setQcApproved(false);
+      setAutoProduceMessage("4/4 · Recap MP4 အဆင်သင့်ဖြစ်ပါပြီ။ နောက်ဆုံး QC စစ်ဆေးပြီးမှ Upload လုပ်နိုင်ပါတယ်။");
+    }catch(err){
+      setAutoProduceMessage("Auto Produce ရပ်သွားသည် — "+(err.message||"Unknown error"));
+    }finally{setAutoProduceBusy(false);}
+  }
+
   async function renderProjectVideo() {
     if (!selectedProject) return;
     setRenderBusy(true); setRenderMessage(""); setRenderPath("");
@@ -516,7 +550,8 @@ export default function App() {
                 <p className="narration-note">ပထမဆုံးအသုံးပြုရန် README ရှိ Nara Mini setup ကို တစ်ကြိမ်လုပ်ပါ။ CPU ပေါ်တွင် အချိန်ကြာနိုင်ပြီး WAV ဖိုင်ကို export ပြီးမှ ပြန်နားထောင်နိုင်သည်။ Script ပြောင်းလဲပါက အသံကို ပြန်ထုတ်ပါ။</p>
               </div>
               <div className="video-render-panel">
-                <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Import only footage and images you own or are licensed to use. Files are copied into this project's local media folder.</small></div><div className="script-actions"><button className="secondary-button" disabled={visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
+                <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>Import only footage and images you own or are licensed to use. Files are copied into this project's local media folder.</small></div><div className="script-actions"><button className="primary-button small" disabled={autoProduceBusy || scriptBusy || narrationBusy || renderBusy || visualBusy || !projectStories.length || !projectVisuals.length} onClick={autoProduceProject}>{autoProduceBusy ? "Producing…" : "Auto Produce Recap"}</button><button className="secondary-button" disabled={autoProduceBusy || visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
+                {autoProduceMessage && <p className="story-analysis-message">{autoProduceMessage}</p>}
                 <div className="video-source-discovery">
                   <div className="subtitle-heading"><div><b>CS2 Content Discovery</b><small>သတင်းတစ်ခုတည်းကို မမှီခိုဘဲ Match Highlights, Clutch/Ace, WTF Moments, Fails/Whiffs နဲ့ Player/Community Moments တွေကို သီးခြားရှာဖွေမယ်။</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching CS2 content…" : "Find CS2 content"}</button></div>
                   {videoSourceMessage && <p className="story-analysis-message">{videoSourceMessage}</p>}
