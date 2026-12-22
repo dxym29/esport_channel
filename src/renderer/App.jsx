@@ -264,7 +264,7 @@ export default function App() {
 
   async function searchProjectVideoSources() {
     if (!selectedProject) return;
-    setVideoSourceBusy(true);setVideoSourceMessage("");setVideoSources([]);
+    setVideoSourceBusy(true);setVideoSourceMessage("");setVideoSources([]);setMomentProgress(null);
     try {
       const result=await window.studio.searchProjectVideoSources(selectedProject.id);
       setVideoSources(result.items||[]);
@@ -333,7 +333,7 @@ export default function App() {
   }
   async function autoProduceProject() {
     if(!selectedProject || autoProduceBusy) return;
-    setAutoProduceBusy(true);setAutoProduceMessage("1/6 · CS2 Moment တွေကို အလိုအလျောက်ရှာဖွေနေသည်…");
+    setAutoProduceBusy(true);setAutoProduceMessage("1/6 · CS2 Moment တွေကို အလိုအလျောက်ရှာဖွေနေသည်…");setMomentProgress(null);
     setScriptMessage("");setNarrationMessage("");setRenderMessage("");setRenderPath("");
     try{
       try{
