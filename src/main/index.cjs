@@ -239,7 +239,8 @@ function initializeDatabase() {
     ["research_status", "TEXT NOT NULL DEFAULT 'not_researched'"],
     ["research_summary", "TEXT NOT NULL DEFAULT ''"],
     ["researched_at", "TEXT"],
-    ["claims_json", "TEXT NOT NULL DEFAULT '[]'"]
+    ["claims_json", "TEXT NOT NULL DEFAULT '[]'"],
+    ["evidence_json", "TEXT NOT NULL DEFAULT '[]'"]
   ];
   for (const [name, definition] of migrations) {
     if (!candidateColumns.has(name)) db.exec("ALTER TABLE story_candidates ADD COLUMN " + name + " " + definition);
@@ -316,8 +317,8 @@ app.whenReady().then(() => {
       }
     }
     const rows = db.prepare("SELECT id,title,description FROM story_candidates WHERE relevance IN ('relevant','review') ORDER BY id").all();
-    const evidenceQuery = db.prepare("SELECT cs.source_name,si.title,si.description,si.article_title,si.article_text,si.url,si.published_at FROM story_candidate_sources cs LEFT JOIN source_items si ON si.id=cs.source_item_id WHERE cs.candidate_id=? ORDER BY cs.linked_at");
-    const update = db.prepare("UPDATE story_candidates SET research_status=?,research_summary=?,claims_json=?,researched_at=CURRENT_TIMESTAMP WHERE id=?");
+    const evidenceQuery = db.prepare("SELECT cs.source_name,si.title,si.description,si.article_title,si.article_text,si.article_fetch_error,si.url,si.published_at FROM story_candidate_sources cs LEFT JOIN source_items si ON si.id=cs.source_item_id WHERE cs.candidate_id=? ORDER BY cs.linked_at");
+    const update = db.prepare("UPDATE story_candidates SET research_status=?,research_summary=?,claims_json=?,evidence_json=?,researched_at=CURRENT_TIMESTAMP WHERE id=?");
     const scorePattern = /\b(\d{1,2})\s*[-:]\s*(\d{1,2})\b/g;
     const save = db.transaction(items => {
       for (const item of items) {
@@ -348,7 +349,16 @@ app.whenReady().then(() => {
           state = "score_agreement_unverified";
           summary += " The same score string appears in multiple article domains. It remains a candidate claim, not verified match data.";
         }
-        update.run(state,summary,JSON.stringify(claims),item.id);
+        const evidenceCards = evidence.map(row => ({
+          source_name: String(row.source_name || "Unknown source"),
+          url: String(row.url || ""),
+          article_title: String(row.article_title || row.title || ""),
+          fetched: Boolean(row.article_text),
+          fetch_error: String(row.article_fetch_error || ""),
+          published_at: String(row.published_at || ""),
+          excerpt: String(row.article_text || row.description || "").slice(0, 700)
+        }));
+        update.run(state,summary,JSON.stringify(claims),JSON.stringify(evidenceCards),item.id);
       }
     });
     save(rows);
