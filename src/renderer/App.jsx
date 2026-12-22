@@ -24,6 +24,10 @@ export default function App() {
   const [stories, setStories] = useState([]);
   const [selectedStoryIds, setSelectedStoryIds] = useState([]);
   const [projectStories, setProjectStories] = useState([]);
+  const [projectScript, setProjectScript] = useState("");
+  const [scriptSources, setScriptSources] = useState([]);
+  const [scriptBusy, setScriptBusy] = useState(false);
+  const [scriptMessage, setScriptMessage] = useState("");
   const [selectionMessage, setSelectionMessage] = useState("");
   const [selectionBusy, setSelectionBusy] = useState(false);
   const [storyFilter, setStoryFilter] = useState("all");
@@ -134,9 +138,35 @@ export default function App() {
       if (!fullProject) throw new Error("Project could not be found in the local database.");
       setSelectedProject(fullProject);
       setProjectStories(await window.studio.listProjectStories(project.id));
+      const savedScript = await window.studio.getProjectScript(project.id);
+      setProjectScript(savedScript?.script_text || "");
+      try { setScriptSources(JSON.parse(savedScript?.sources_json || "[]")); } catch { setScriptSources([]); }
+      setScriptMessage("");
       setPage("Project Workspace");
     } catch (err) { window.alert(err.message || "Could not open project."); }
   }
+  async function generateProjectScript() {
+    if (!selectedProject) return;
+    setScriptBusy(true); setScriptMessage("");
+    try {
+      const result = await window.studio.generateProjectScript(selectedProject.id);
+      setProjectScript(result.script_text || "");
+      try { setScriptSources(JSON.parse(result.sources_json || "[]")); } catch { setScriptSources([]); }
+      setScriptMessage("မြန်မာ recap script ပထမမူကြမ်း ထုတ်ပြီးပါပြီ။ ရင်းမြစ်အချက်အလက်များကို မအတည်ပြုရသေးပါ။");
+    } catch (err) { setScriptMessage(err.message || "Script generation failed."); }
+    finally { setScriptBusy(false); }
+  }
+  async function saveProjectScript() {
+    if (!selectedProject) return;
+    setScriptBusy(true); setScriptMessage("");
+    try {
+      const result = await window.studio.saveProjectScript({ projectId:selectedProject.id,scriptText:projectScript });
+      setProjectScript(result.script_text || "");
+      setScriptMessage("Script ကို local database ထဲ သိမ်းပြီးပါပြီ။");
+    } catch (err) { setScriptMessage(err.message || "Could not save script."); }
+    finally { setScriptBusy(false); }
+  }
+
   async function createProject(event) {
     event.preventDefault();
     if (!title.trim()) return;
@@ -204,6 +234,13 @@ export default function App() {
             <div className="panel project-hero"><div className="project-hero-icon"><FileVideo2 size={25} /></div><div className="project-hero-copy"><div className="modal-kicker">PROJECT WORKSPACE · #{selectedProject.id}</div><h2>{selectedProject.title}</h2><p>Created {new Date(selectedProject.created_at.replace(" ", "T") + "Z").toLocaleString()}</p></div><span className="project-status">{selectedProject.status}</span></div>
             <div className="panel workspace-section project-stories-section"><div className="panel-heading"><div><h2>Selected recap stories</h2><p>Stories attached to this project for the next scripting stage.</p></div><span className="tag">{projectStories.length} SELECTED</span></div>
               {projectStories.length ? <div className="project-story-list">{projectStories.map((story,index) => <div className="project-story-item" key={story.id}><span className="project-story-rank">{String(index+1).padStart(2,"0")}</span><div><b>{story.title}</b><small>{story.category} · Priority {story.importance}/5 · {story.source_count} source(s) · {story.research_status || "not researched"}</small></div></div>)}</div> : <p className="project-story-empty">No stories attached to this project yet.</p>}</div>
+            <div className="panel workspace-section script-workspace">
+              <div className="panel-heading"><div><h2>Myanmar recap script</h2><p>Template-based first draft from the selected stories and saved source notes.</p></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectStories.length} onClick={generateProjectScript}>{scriptBusy ? "Working…" : "Generate draft"}</button><button className="primary-button small" disabled={scriptBusy || !projectScript.trim()} onClick={saveProjectScript}>Save edits</button></div></div>
+              {scriptMessage && <p className="story-analysis-message">{scriptMessage}</p>}
+              <textarea className="script-editor" value={projectScript} onChange={event => setProjectScript(event.target.value)} placeholder="Generate a draft from the selected stories. You can edit it here and save manually." />
+              <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
+              <p className="script-disclaimer">ဒီ draft သည် အလိုအလျောက်ဖွဲ့စည်းထားသော အခြေခံမူကြမ်းသာဖြစ်သည်။ Score၊ ရလဒ်၊ quote သို့မဟုတ် player အချက်အလက်များကို အတည်ပြုပြီးမှ narration နှင့် video ထဲသို့ ထည့်ပါ။</p>
+            </div>
             <div className="project-workspace-grid"><div className="panel workspace-section"><div className="panel-heading"><div><h2>Project overview</h2><p>Workspace information</p></div></div><div className="detail-line"><span>Content type</span><b>{selectedProject.content_type}</b></div><div className="detail-line"><span>Project status</span><b>{selectedProject.status}</b></div><div className="detail-line"><span>Last updated</span><b>{new Date(selectedProject.updated_at.replace(" ", "T") + "Z").toLocaleString()}</b></div></div><div className="panel workspace-section"><div className="panel-heading"><div><h2>Production stages</h2><p>Project-specific workflow will appear here</p></div><span className="tag">NOT STARTED</span></div><PipelineStep number="01" title="Collect match sources" detail="News, match links, teams and players" /><PipelineStep number="02" title="Add footage & demo" detail="Owned or licensed media only" /><PipelineStep number="03" title="Build recap" detail="Verified facts, Myanmar script and voice" /><PipelineStep number="04" title="Review & render" detail="Approve before publishing" last /></div></div>
           </div>}
 
