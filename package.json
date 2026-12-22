@@ -6,7 +6,8 @@
   "main": "src/main/index.cjs",
   "scripts": {
     "start": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
-    "dev": "npm run start"
+    "dev": "npm run start",
+    "postinstall": "electron-rebuild -f -w better-sqlite3"
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",
@@ -15,6 +16,7 @@
     "react-dom": "^19.1.1"
   },
   "devDependencies": {
+    "@electron/rebuild": "^4.0.1",
     "@vitejs/plugin-react": "^5.0.4",
     "concurrently": "^9.2.1",
     "electron": "^39.0.0",
