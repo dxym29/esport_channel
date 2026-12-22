@@ -559,6 +559,72 @@ function youtubeRequest(url, options = {}, body = null) {
     req.end();
   });
 }
+function interactionText(data) {
+  if (typeof data?.output_text === "string" && data.output_text.trim()) return data.output_text.trim();
+  if (typeof data?.interaction?.output_text === "string" && data.interaction.output_text.trim()) return data.interaction.output_text.trim();
+  const steps=data?.steps||data?.interaction?.steps||[];
+  const pieces=[];
+  for(const step of steps){
+    const content=step?.content||step?.output?.content||[];
+    for(const part of content){if(typeof part?.text==="string")pieces.push(part.text);}
+  }
+  return pieces.join("\n").trim();
+}
+async function analyzePublicYouTubeVideo(videoUrl, videoMeta) {
+  const apiKey=String(process.env.GEMINI_API_KEY||"").trim();
+  if(!apiKey)throw new Error("Gemini API key မတွေ့ပါ။");
+  const primary=String(process.env.GEMINI_MODEL||"gemini-3.8-flash").trim();
+  const models=[...new Set([primary,"gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite"])].filter(Boolean);
+  const prompt=[
+    "Analyze the actual public Counter-Strike 2 video, not just its title or description.",
+    "Find up to 5 distinct, genuinely visible or audible moments suitable for a Myanmar CS2 recap: clutch, ace, multi-kill, comeback, decisive round, funny/WTF, fail/whiff, or player reaction/interview.",
+    "Return ONLY JSON with this shape: {\"video_summary\":\"...\",\"moments\":[{\"start_seconds\":0,\"end_seconds\":0,\"category\":\"Clutch|Ace|Best Play|Comeback|WTF|Funny|Fail|Player Reaction|Interview|Other\",\"headline_en\":\"...\",\"description_en\":\"...\",\"players\":[],\"confidence\":\"high|medium|low\",\"evidence\":\"what is actually visible/audible\"}]}",
+    "Timestamps must be seconds from the beginning of this exact video. Use short useful ranges, ideally 5-45 seconds. Do not invent timestamps, names, scores, map names, round numbers, player actions, or outcomes. If a moment cannot be clearly located, omit it.",
+    "Separate what you directly observe from what the uploader claims. For compilations, identify each moment independently. If the video is not actually CS2 or has no useful moment, return an empty moments array and explain briefly.",
+    "Video title: "+String(videoMeta?.title||""),
+    "Channel: "+String(videoMeta?.channel_title||""),
+    "Uploader description: "+String(videoMeta?.description||"").slice(0,1600)
+  ].join("\n\n");
+  const failures=[];
+  for(const model of models){
+    try{
+      const created=await youtubeRequest("https://generativelanguage.googleapis.com/v1/interactions",{
+        method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":apiKey}
+      },JSON.stringify({model,input:[{type:"video",uri:videoUrl,processing:"agentic"},{type:"text",text:prompt}],background:true}));
+      let data={};try{data=JSON.parse(created.body||"{}");}catch{}
+      if(created.status<200||created.status>=300)throw new Error(data?.error?.message||("Gemini video analysis HTTP "+created.status));
+      let interaction=data.interaction||data;
+      let status=String(interaction.status||data.status||"").toLowerCase();
+      const interactionId=String(interaction.id||data.id||"");
+      for(let attempt=0;status==="in_progress"||status==="running"||status==="queued";attempt++){
+        if(!interactionId)throw new Error("Gemini video analysis returned no interaction ID.");
+        if(attempt>=120)throw new Error("Gemini video analysis exceeded the 10-minute wait limit.");
+        await new Promise(resolve=>setTimeout(resolve,5000));
+        const polled=await youtubeRequest("https://generativelanguage.googleapis.com/v1/interactions/"+encodeURIComponent(interactionId),{headers:{"x-goog-api-key":apiKey}});
+        let pollData={};try{pollData=JSON.parse(polled.body||"{}");}catch{}
+        if(polled.status<200||polled.status>=300)throw new Error(pollData?.error?.message||("Gemini video polling HTTP "+polled.status));
+        data=pollData;interaction=data.interaction||data;status=String(interaction.status||data.status||"").toLowerCase();
+      }
+      if(status==="failed"||status==="cancelled")throw new Error(interaction.error?.message||data.error?.message||"Gemini video analysis failed.");
+      let output=interactionText(data);
+      if(!output)throw new Error("Gemini video analysis returned no text output.");
+      output=output.replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,"").trim();
+      const parsed=JSON.parse(output);
+      const duration=Number(videoMeta?.duration_seconds||0);
+      const moments=(Array.isArray(parsed.moments)?parsed.moments:[]).map(moment=>{
+        const start=Number(moment.start_seconds),end=Number(moment.end_seconds);
+        if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||(duration>0&&start>=duration))return null;
+        return {start_seconds:Math.round(start*10)/10,end_seconds:Math.round(Math.min(end,duration||end)*10)/10,category:String(moment.category||"Other").slice(0,60),headline_en:String(moment.headline_en||"CS2 moment").slice(0,180),description_en:String(moment.description_en||"").slice(0,900),players:Array.isArray(moment.players)?moment.players.map(value=>String(value).slice(0,80)).slice(0,8):[],confidence:["high","medium","low"].includes(String(moment.confidence||"").toLowerCase())?String(moment.confidence).toLowerCase():"low",evidence:String(moment.evidence||"").slice(0,700)};
+      }).filter(Boolean).slice(0,5);
+      return {model,video_summary:String(parsed.video_summary||"").slice(0,1600),moments,analyzed_at:new Date().toISOString(),processing:"agentic"};
+    }catch(error){
+      failures.push(model+": "+String(error.message||error));
+      if(/HTTP 400|HTTP 401|HTTP 403|API key|permission|not authorized/i.test(String(error.message||error)))break;
+    }
+  }
+  throw new Error("Gemini video analysis unavailable: "+failures.join(" | ").slice(0,1200));
+}
+
 async function getYouTubeAccessToken() {
   const refreshToken = readYouTubeRefreshToken();
   if (!refreshToken) throw new Error("Connect a YouTube account before uploading.");
@@ -696,6 +762,16 @@ function initializeDatabase() {
       fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY(project_id,category_key),
       FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS moment_video_analyses (
+      video_id TEXT PRIMARY KEY,
+      video_url TEXT NOT NULL,
+      model TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      analysis_json TEXT NOT NULL DEFAULT '{}',
+      error TEXT NOT NULL DEFAULT '',
+      analyzed_at TEXT,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS automation_runs (
