@@ -82,8 +82,12 @@ The project workspace can import still images that you own or are licensed to us
 
 ### Windows setup
 
-1. Install a full FFmpeg build that includes the subtitles (libass) filter and libx264 encoder.
-2. Add the folder containing ffmpeg.exe to the Windows PATH, then close and reopen Command Prompt before starting the app.
+1. Install the FFmpeg Essentials build from Windows Package Manager:
+   ```cmd
+   winget install "FFmpeg (Essentials Build)"
+   ```
+   The Gyan Essentials build includes both libass (subtitle filter) and libx264 (H.264 encoder). You can also download it from https://www.gyan.dev/ffmpeg/builds/; the FFmpeg download page links to this Windows build provider.
+2. Add the folder containing ffmpeg.exe to the Windows PATH if the installer did not do so, then close and reopen Command Prompt before starting the app.
 3. Alternatively, set FFMPEG_PATH in the repository-root .env to the full path of ffmpeg.exe, for example:
    ```dotenv
    FFMPEG_PATH=C:\\ffmpeg\\bin\\ffmpeg.exe
@@ -122,4 +126,4 @@ The database is not stored in the repository folder.
 
 ## Important
 
-The current dashboard is a foundation, not a completed automated video pipeline. The current automation foundation collects active RSS / Atom sources, groups duplicate URLs across sources, and applies a lightweight local keyword-based CS2 relevance/category/priority triage. This triage is a heuristic only; it does not verify facts or replace editorial review. CS2 demo parsing, full independent-source validation and fact checks, AI story selection, final editorial verification, fine-grained word-level forced alignment, match-footage timelines, CS2 demo parsing, Shorts rendering, the human QC queue, and YouTube publishing remain separate implementation stages. The first FFmpeg still-image slideshow renderer is implemented but requires a local FFmpeg build with libass subtitles and libx264. Current subtitle timing uses real WAV segment durations but estimates cue boundaries within each segment; manual listening QC is required. Publishing must remain approval-gated. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented yet.
+The current dashboard is a foundation, not a completed automated video pipeline. The current automation foundation collects active RSS / Atom sources, groups duplicate URLs across sources, and applies a lightweight local keyword-based CS2 relevance/category/priority triage. This triage is a heuristic only; it does not verify facts or replace editorial review. full independent-source validation and fact checks, AI story selection, final editorial verification, fine-grained word-level forced alignment, match-footage timelines, CS2 demo parsing, Shorts rendering, the human QC queue, and YouTube publishing remain separate implementation stages. The first FFmpeg still-image slideshow renderer is implemented but requires a local FFmpeg build with libass subtitles and libx264. Current subtitle timing uses real WAV segment durations but estimates cue boundaries within each segment; manual listening QC is required. Publishing must remain approval-gated. Automatic collection runs only while the desktop app is open; Windows startup/background service support is not implemented yet.
