@@ -230,7 +230,7 @@ app.whenReady().then(() => {
         if (/^(utm_.*|fbclid|gclid|mc_cid|mc_eid|ref_src|ref_url)$/i.test(key)) parsed.searchParams.delete(key);
       }
       parsed.searchParams.sort();
-      if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\\/+$/, "");
+      if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\/+$/, "");
       return parsed.toString();
     }
     const save = db.transaction(rows => {
