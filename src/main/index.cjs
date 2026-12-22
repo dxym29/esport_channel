@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -142,6 +142,44 @@ function classifyStory(title, description, sourceNames = "", sourceUrls = "") {
   return { category, relevance, importance, confidence, score, matched_terms: [...new Set(matched)].slice(0, 20) };
 }
 
+function formatSrtTime(totalSeconds) {
+  const ms = Math.max(0, Math.round(totalSeconds * 1000));
+  const hours = String(Math.floor(ms / 3600000)).padStart(2, "0");
+  const minutes = String(Math.floor((ms % 3600000) / 60000)).padStart(2, "0");
+  const seconds = String(Math.floor((ms % 60000) / 1000)).padStart(2, "0");
+  const millis = String(ms % 1000).padStart(3, "0");
+  return hours + ":" + minutes + ":" + seconds + "," + millis;
+}
+function buildEstimatedSrt(scriptText) {
+  const paragraphs = String(scriptText || "").replace(/\r/g, "").split(/\n+/)
+    .map(line => line.trim())
+    .filter(line => line && !/^(CS2 RECAP|အခြေအနေ:|အပိုင်း\s*\d+\s*[—-]|ရင်းမြစ်:|တင်ဆက်ရန်:|Score:)/i.test(line));
+  const chunks = [];
+  for (const paragraph of paragraphs) {
+    const sentences = paragraph.match(/[^။.!?]+[။.!?]?/g) || [paragraph];
+    for (const sentence of sentences.map(value => value.trim()).filter(Boolean)) {
+      if (sentence.length <= 150) chunks.push(sentence);
+      else {
+        let remaining = sentence;
+        while (remaining.length > 150) {
+          let cut = remaining.lastIndexOf(" ", 150);
+          if (cut < 60) cut = 150;
+          chunks.push(remaining.slice(0, cut).trim());
+          remaining = remaining.slice(cut).trim();
+        }
+        if (remaining) chunks.push(remaining);
+      }
+    }
+  }
+  let cursor = 0;
+  return chunks.map((line,index) => {
+    const duration = Math.max(2.2, Math.min(8, [...line].length / 12));
+    const entry = (index+1) + "\\n" + formatSrtTime(cursor) + " --> " + formatSrtTime(cursor+duration) + "\\n" + line;
+    cursor += duration + 0.25;
+    return entry;
+  }).join("\\n\\n");
+}
+
 function initializeDatabase() {
   const dataDir = path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
@@ -223,6 +261,7 @@ function initializeDatabase() {
     CREATE TABLE IF NOT EXISTS project_scripts (
       project_id INTEGER PRIMARY KEY,
       script_text TEXT NOT NULL DEFAULT '',
+      subtitle_srt TEXT NOT NULL DEFAULT '',
       sources_json TEXT NOT NULL DEFAULT '[]',
       generated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -234,6 +273,8 @@ function initializeDatabase() {
       summary_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  const scriptColumns = new Set(db.prepare("PRAGMA table_info(project_scripts)").all().map(column => column.name));
+  if (!scriptColumns.has("subtitle_srt")) db.exec("ALTER TABLE project_scripts ADD COLUMN subtitle_srt TEXT NOT NULL DEFAULT ''");
   const sourceItemColumns = new Set(db.prepare("PRAGMA table_info(source_items)").all().map(column => column.name));
   const sourceItemMigrations = [
     ["article_text", "TEXT NOT NULL DEFAULT ''"],
@@ -353,6 +394,34 @@ app.whenReady().then(() => {
       generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,script,JSON.stringify(sources));
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
     return db.prepare("SELECT * FROM project_scripts WHERE project_id=?").get(projectId);
+  });
+  ipcMain.handle("projects:subtitles:generate", (_event, payload) => {
+    const projectId = Number(payload?.projectId);
+    const scriptText = String(payload?.scriptText || "").trim();
+    if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
+    if (!db.prepare("SELECT id FROM projects WHERE id=?").get(projectId)) throw new Error("Project not found.");
+    if (!scriptText) throw new Error("Save or generate a recap script before creating subtitles.");
+    const subtitleSrt = buildEstimatedSrt(scriptText);
+    if (!subtitleSrt) throw new Error("No narration lines were found in the script.");
+    db.prepare(`INSERT INTO project_scripts (project_id,script_text,subtitle_srt) VALUES (?,?,?)
+      ON CONFLICT(project_id) DO UPDATE SET subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
+      .run(projectId,scriptText,subtitleSrt);
+    return { subtitle_srt:subtitleSrt, cue_count:subtitleSrt.split(/\\n\\n/).length };
+  });
+  ipcMain.handle("projects:subtitles:export", async (_event, payload) => {
+    const projectId = Number(payload?.projectId);
+    const subtitleSrt = String(payload?.subtitleSrt || "");
+    if (!Number.isSafeInteger(projectId) || projectId < 1 || !subtitleSrt.trim()) throw new Error("Generate subtitles before exporting.");
+    const project = db.prepare("SELECT title FROM projects WHERE id=?").get(projectId);
+    if (!project) throw new Error("Project not found.");
+    const safeName = String(project.title || "CS2-Recap").replace(/[<>:"/\\\\|?*]+/g, "-").slice(0,80);
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title:"Export Myanmar subtitles", defaultPath:safeName + ".srt",
+      filters:[{name:"SubRip subtitles",extensions:["srt"]}]
+    });
+    if (result.canceled || !result.filePath) return { canceled:true };
+    fs.writeFileSync(result.filePath, subtitleSrt.replace(/\\n/g,"\r\n"), "utf8");
+    return { canceled:false, filePath:result.filePath };
   });
   ipcMain.handle("projects:script:save", (_event, payload) => {
     const projectId = Number(payload?.projectId);
