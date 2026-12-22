@@ -162,6 +162,7 @@ function SourceFeed({ source }) {
     {items !== null && <div className="feed-items">{items.length ? items.map(item => <div className="feed-item" key={item.id}><a href="#" onClick={e => { e.preventDefault(); window.studio.openExternal(item.url); }}>{item.title}</a><small>{item.published_at || item.collected_at}</small>{item.description && <p>{item.description}</p>}</div>) : <small>No collected items yet.</small>}</div>}
   </div>;
 }
-\nfunction Stat({ icon: Icon, label, value, note }) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><Icon size={17} /></div><div className="stat-value">{value}</div><div className="stat-note">{note}</div></div>; }
+
+function Stat({ icon: Icon, label, value, note }) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><Icon size={17} /></div><div className="stat-value">{value}</div><div className="stat-note">{note}</div></div>; }
 function PipelineStep({ number, title, detail, last }) { return <div className={last ? "pipeline-step last" : "pipeline-step"}><div className="step-number">{number}</div><div><b>{title}</b><small>{detail}</small></div><span className="step-state">NOT STARTED</span></div>; }
 function ProjectList({ projects, onOpen }) { return <div className="project-list">{projects.map(project => <div className="project-row" key={project.id}><div className="project-symbol"><FileVideo2 size={18} /></div><div className="project-info"><b>{project.title}</b><small>Created {new Date(project.created_at.replace(" ", "T") + "Z").toLocaleDateString()}</small></div><span className="project-status">{project.status}</span><button className="open-project-button" onClick={() => onOpen(project)}>Open project <span>↗</span></button></div>)}</div>; }
