@@ -704,7 +704,7 @@ app.whenReady().then(() => {
     const subtitleSrt = buildEstimatedSrt(scriptText);
     if (!subtitleSrt) throw new Error("No narration lines were found in the script.");
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,subtitle_srt) VALUES (?,?,?)
-      ON CONFLICT(project_id) DO UPDATE SET subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
+      ON CONFLICT(project_id) DO UPDATE SET audio_path=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_path END,audio_voice=CASE WHEN project_scripts.script_text<>excluded.script_text THEN '' ELSE project_scripts.audio_voice END,script_text=excluded.script_text,subtitle_srt=excluded.subtitle_srt,updated_at=CURRENT_TIMESTAMP`)
       .run(projectId,scriptText,subtitleSrt);
     return { subtitle_srt:subtitleSrt, cue_count:subtitleSrt.split(/\n\n/).length };
   });
