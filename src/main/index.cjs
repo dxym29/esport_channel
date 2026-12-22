@@ -315,6 +315,30 @@ function formatSrtTime(totalSeconds) {
   const millis = String(ms % 1000).padStart(3, "0");
   return hours + ":" + minutes + ":" + seconds + "," + millis;
 }
+function splitNarrationChunks(text, maxChars = 5500) {
+  const chunks=[];
+  let current="";
+  const sentences=String(text || "").match(/[^။.!?\n]+[။.!?]?|\n+/g) || [];
+  for (const raw of sentences) {
+    let part=raw.trim();
+    if (!part) continue;
+    while (part.length>maxChars) {
+      if (current) { chunks.push(current); current=""; }
+      let cut=part.lastIndexOf(" ",maxChars);
+      if (cut<Math.floor(maxChars*0.6)) cut=maxChars;
+      chunks.push(part.slice(0,cut).trim());
+      part=part.slice(cut).trim();
+    }
+    if (!part) continue;
+    if (current && current.length+part.length+1>maxChars) {
+      chunks.push(current);
+      current=part;
+    } else current=current ? current+" "+part : part;
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
 function buildNarrationText(scriptText) {
   return String(scriptText || "").replace(/\r/g,"").split(/\n+/).map(line=>line.trim())
     .filter(line=>line && !/^CS2\s+RECAP\b/i.test(line) && !/^အခြေအနေ\s*:/i.test(line)
@@ -668,20 +692,33 @@ app.whenReady().then(() => {
     const save = await dialog.showSaveDialog(mainWindow,{title:"Save Myanmar narration audio",defaultPath:safeName+"-"+voice+".wav",filters:[{name:"WAV audio",extensions:["wav"]}]});
     if (save.canceled || !save.filePath) return {canceled:true};
     const outputPath = path.resolve(save.filePath);
-    await new Promise((resolve,reject) => {
-      const child = spawn(python,[synthScript,"--voice",voice,"--text",scriptText,"--output",outputPath,"--threads",String(Math.max(1,Math.min(4,Number(process.env.NARA_CPU_THREADS)||4)))],{cwd:modelDir,windowsHide:true});
+    const chunks=splitNarrationChunks(scriptText,5500);
+    if (!chunks.length) throw new Error("No narration text remained after removing headings.");
+    const tempDir=fs.mkdtempSync(path.join(app.getPath("temp"),"cs2-narration-"));
+    const chunkFiles=[];
+    const runPython=(args,label)=>new Promise((resolve,reject)=>{
+      const child=spawn(python,args,{cwd:modelDir,windowsHide:true});
       let stderr="",stdout="",settled=false;
-      const timer=setTimeout(()=>{child.kill();finish(new Error("Nara TTS timed out after 60 minutes."));},60*60*1000);
+      const timer=setTimeout(()=>{child.kill();finish(new Error(label+" timed out."));},60*60*1000);
       function finish(error){if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve();}
-      child.stdout.on("data",chunk=>{stdout=(stdout+chunk.toString()).slice(-4000);});
-      child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-6000);});
+      child.stdout.on("data",chunk=>{stdout=(stdout+chunk.toString()).slice(-3000);});
+      child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-5000);});
       child.on("error",error=>finish(new Error("Could not start Python ("+python+"): "+error.message)));
-      child.on("close",code=>{
-        if(code!==0) return finish(new Error("Nara TTS failed (exit "+code+"). "+(stderr||stdout||"No diagnostic output.")+"\nCheck Python dependencies in the Nara model folder."));
-        if(!fs.existsSync(outputPath)||fs.statSync(outputPath).size<1000) return finish(new Error("Nara TTS finished without producing a valid WAV file."));
-        finish();
-      });
+      child.on("close",code=>code===0?finish():finish(new Error(label+" failed (exit "+code+"). "+(stderr||stdout||"No diagnostic output."))));
     });
+    try {
+      for (let index=0;index<chunks.length;index++) {
+        const partPath=path.join(tempDir,"part-"+String(index+1).padStart(3,"0")+".wav");
+        await runPython([synthScript,"--voice",voice,"--text",chunks[index],"--output",partPath,"--threads",String(Math.max(1,Math.min(4,Number(process.env.NARA_CPU_THREADS)||4)))],"Nara TTS chunk "+(index+1)+"/"+chunks.length);
+        if(!fs.existsSync(partPath)||fs.statSync(partPath).size<1000) throw new Error("Nara TTS chunk "+(index+1)+" did not produce a valid WAV file.");
+        chunkFiles.push(partPath);
+      }
+      const mergeCode="import sys,wave\\nout=sys.argv[1]\\nfiles=sys.argv[2:]\\nfirst=wave.open(files[0],'rb')\\nparams=first.getparams()\\nwith wave.open(out,'wb') as dst:\\n dst.setparams(params)\\n dst.writeframes(first.readframes(first.getnframes()))\\nfirst.close()\\nfor name in files[1:]:\\n src=wave.open(name,'rb')\\n if src.getparams()[:4]!=params[:4]: raise SystemExit('WAV chunk format mismatch: '+name)\\n dst=wave.open(out,'ab')\\n dst.writeframes(src.readframes(src.getnframes()))\\n dst.close()\\n src.close()";
+      await runPython(["-c",mergeCode,outputPath,...chunkFiles],"Narration WAV merge");
+      if(!fs.existsSync(outputPath)||fs.statSync(outputPath).size<1000) throw new Error("Narration WAV merge did not produce a valid output file.");
+    } finally {
+      try { fs.rmSync(tempDir,{recursive:true,force:true}); } catch {}
+    }
     db.prepare(`INSERT INTO project_scripts (project_id,script_text,audio_path,audio_voice,audio_generated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)
       ON CONFLICT(project_id) DO UPDATE SET audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`).run(projectId,scriptText,outputPath,voice);
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
