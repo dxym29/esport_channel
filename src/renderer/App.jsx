@@ -156,7 +156,7 @@ export default function App() {
       const result = await window.studio.generateProjectScript(selectedProject.id);
       setProjectScript(result.script_text || "");
       try { setScriptSources(JSON.parse(result.sources_json || "[]")); } catch { setScriptSources([]); }
-      setScriptMessage("မြန်မာ recap script ပထမမူကြမ်း ထုတ်ပြီးပါပြီ။ ရင်းမြစ်အချက်အလက်များကို မအတည်ပြုရသေးပါ။");
+      setScriptMessage("Gemini (" + (result.model || "Gemini") + ") ဖြင့် မြန်မာဇာတ်ညွှန်း ထုတ်ပြီးပါပြီ။ သတင်း " + Number(result.generated_story_count || 0) + " ပုဒ် ပါဝင်ပြီး " + Number(result.omitted_story_count || 0) + " ပုဒ် ချန်လှပ်ထားသည်။ အချက်အလက် QC လုပ်ရန်လိုပါသေးသည်။");
     } catch (err) { setScriptMessage(err.message || "Script generation failed."); }
     finally { setScriptBusy(false); }
   }
@@ -267,9 +267,9 @@ export default function App() {
             <div className="panel workspace-section project-stories-section"><div className="panel-heading"><div><h2>Selected recap stories</h2><p>Stories attached to this project for the next scripting stage.</p></div><span className="tag">{projectStories.length} SELECTED</span></div>
               {projectStories.length ? <div className="project-story-list">{projectStories.map((story,index) => <div className="project-story-item" key={story.id}><span className="project-story-rank">{String(index+1).padStart(2,"0")}</span><div><b>{story.title}</b><small>{story.category} · Priority {story.importance}/5 · {story.source_count} source(s) · {story.research_status || "not researched"}</small></div></div>)}</div> : <p className="project-story-empty">No stories attached to this project yet.</p>}</div>
             <div className="panel workspace-section script-workspace">
-              <div className="panel-heading"><div><h2>Myanmar recap script</h2><p>Template-based first draft from the selected stories and saved source notes.</p></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectStories.length} onClick={generateProjectScript}>{scriptBusy ? "Working…" : "Generate draft"}</button><button className="primary-button small" disabled={scriptBusy || !projectScript.trim()} onClick={saveProjectScript}>Save edits</button></div></div>
+              <div className="panel-heading"><div><h2>Myanmar recap script</h2><p>Gemini က ရင်းမြစ်ဆောင်းပါးတွေကို ဖတ်ပြီး မြန်မာ Narration အဖြစ် ရေးသားပေးမယ်။</p></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectStories.length} onClick={generateProjectScript}>{scriptBusy ? "Generating…" : "Generate with Gemini"}</button><button className="primary-button small" disabled={scriptBusy || !projectScript.trim()} onClick={saveProjectScript}>Save edits</button></div></div>
               {scriptMessage && <p className="story-analysis-message">{scriptMessage}</p>}
-              <textarea className="script-editor" value={projectScript} onChange={event => setProjectScript(event.target.value)} placeholder="Generate a draft from the selected stories. You can edit it here and save manually." />
+              <textarea className="script-editor" value={projectScript} onChange={event => setProjectScript(event.target.value)} placeholder="Gemini နဲ့ ရင်းမြစ်အချက်အလက်တွေကို အခြေခံပြီး Recap Script ထုတ်ပါ။" />
               <div className="subtitle-workspace">
                 <div className="subtitle-heading"><div><b>Myanmar subtitles · SRT</b><small>Estimated timing from text length. Re-sync after voice generation.</small></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectScript.trim()} onClick={generateProjectSubtitles}>Generate subtitles</button><button className="secondary-button" disabled={scriptBusy || !subtitleSrt.trim()} onClick={saveProjectSubtitles}>Save SRT</button><button className="primary-button small" disabled={!subtitleSrt.trim()} onClick={exportProjectSubtitles}>Export .srt</button></div></div>
                 {subtitleMessage && <p className="story-analysis-message">{subtitleMessage}</p>}
