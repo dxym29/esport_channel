@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("studio", {
   generateProjectScript: (id) => ipcRenderer.invoke("projects:script:generate", id),
   saveProjectScript: (payload) => ipcRenderer.invoke("projects:script:save", payload),
   generateProjectSubtitles: (payload) => ipcRenderer.invoke("projects:subtitles:generate", payload),
+  saveProjectSubtitles: (payload) => ipcRenderer.invoke("projects:subtitles:save", payload),
   exportProjectSubtitles: (payload) => ipcRenderer.invoke("projects:subtitles:export", payload),
   createProjectFromStories: (payload) => ipcRenderer.invoke("projects:create-from-stories", payload),
   listSources: () => ipcRenderer.invoke("sources:list"),
