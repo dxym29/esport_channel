@@ -28,6 +28,10 @@ export default function App() {
   const [scriptSources, setScriptSources] = useState([]);
   const [subtitleSrt, setSubtitleSrt] = useState("");
   const [subtitleMessage, setSubtitleMessage] = useState("");
+  const [narrationVoice, setNarrationVoice] = useState("shoon");
+  const [narrationPath, setNarrationPath] = useState("");
+  const [narrationBusy, setNarrationBusy] = useState(false);
+  const [narrationMessage, setNarrationMessage] = useState("");
   const [scriptBusy, setScriptBusy] = useState(false);
   const [scriptMessage, setScriptMessage] = useState("");
   const [selectionMessage, setSelectionMessage] = useState("");
@@ -143,6 +147,9 @@ export default function App() {
       const savedScript = await window.studio.getProjectScript(project.id);
       setProjectScript(savedScript?.script_text || "");
       setSubtitleSrt(savedScript?.subtitle_srt || "");
+      setNarrationPath(savedScript?.audio_path || "");
+      setNarrationVoice(savedScript?.audio_voice || "shoon");
+      setNarrationMessage("");
       setSubtitleMessage("");
       try { setScriptSources(JSON.parse(savedScript?.sources_json || "[]")); } catch { setScriptSources([]); }
       setScriptMessage("");
@@ -181,6 +188,25 @@ export default function App() {
     } catch (err) { setSubtitleMessage(err.message || "Subtitle generation failed."); }
     finally { setScriptBusy(false); }
   }
+  async function generateProjectAudio() {
+    if (!selectedProject || !projectScript.trim()) return;
+    setNarrationBusy(true); setNarrationMessage("");
+    try {
+      const result = await window.studio.generateProjectAudio({projectId:selectedProject.id,scriptText:projectScript,voice:narrationVoice});
+      if (result.canceled) setNarrationMessage("Audio export ကို ပယ်ဖျက်လိုက်ပါတယ်။");
+      else {
+        setNarrationPath(result.audio_path || "");
+        setNarrationMessage("မြန်မာ Narration WAV ထုတ်ပြီးပါပြီ။ Voice ကို နားထောင်စစ်ဆေးပါ။");
+      }
+    } catch (err) { setNarrationMessage(err.message || "Narration generation failed."); }
+    finally { setNarrationBusy(false); }
+  }
+  async function openProjectAudio() {
+    if (!selectedProject || !narrationPath) return;
+    try { await window.studio.openProjectAudio({projectId:selectedProject.id}); }
+    catch (err) { setNarrationMessage(err.message || "Could not open narration audio."); }
+  }
+
   async function saveProjectSubtitles() {
     if (!selectedProject || !subtitleSrt.trim()) return;
     setScriptBusy(true); setSubtitleMessage("");
@@ -274,6 +300,20 @@ export default function App() {
                 <div className="subtitle-heading"><div><b>Myanmar subtitles · SRT</b><small>Estimated timing from text length. Re-sync after voice generation.</small></div><div className="script-actions"><button className="secondary-button" disabled={scriptBusy || !projectScript.trim()} onClick={generateProjectSubtitles}>Generate subtitles</button><button className="secondary-button" disabled={scriptBusy || !subtitleSrt.trim()} onClick={saveProjectSubtitles}>Save SRT</button><button className="primary-button small" disabled={!subtitleSrt.trim()} onClick={exportProjectSubtitles}>Export .srt</button></div></div>
                 {subtitleMessage && <p className="story-analysis-message">{subtitleMessage}</p>}
                 <textarea className="subtitle-editor" value={subtitleSrt} onChange={event => setSubtitleSrt(event.target.value)} placeholder="Generate subtitles from your edited Myanmar script." />
+              </div>
+              <div className="narration-panel">
+                <div className="subtitle-heading"><div><b>Myanmar narration · Local TTS</b><small>Nara Mini v1 · Offline CPU inference · WAV output</small></div>
+                  <div className="script-actions">
+                    <select value={narrationVoice} onChange={event => setNarrationVoice(event.target.value)} disabled={narrationBusy}>
+                      <option value="shoon">Shoon</option><option value="thazin">Thazin</option><option value="ko-banyar">Ko Banyar</option><option value="htet-myat">Htet Myat</option>
+                    </select>
+                    <button className="secondary-button" disabled={narrationBusy || scriptBusy || !projectScript.trim()} onClick={generateProjectAudio}>{narrationBusy ? "Generating audio…" : "Generate WAV narration"}</button>
+                    <button className="primary-button small" disabled={!narrationPath || narrationBusy} onClick={openProjectAudio}>Play / Open WAV</button>
+                  </div>
+                </div>
+                {narrationMessage && <p className="story-analysis-message">{narrationMessage}</p>}
+                {narrationPath && <small className="narration-path">Saved audio: {narrationPath}</small>}
+                <p className="narration-note">ပထမဆုံးအသုံးပြုရန် README ရှိ Nara Mini setup ကို တစ်ကြိမ်လုပ်ပါ။ CPU ပေါ်တွင် အချိန်ကြာနိုင်ပြီး WAV ဖိုင်ကို export ပြီးမှ ပြန်နားထောင်နိုင်သည်။ Script ပြောင်းလဲပါက အသံကို ပြန်ထုတ်ပါ။</p>
               </div>
               <div className="script-source-list"><b>Linked source references · {scriptSources.length}</b>{scriptSources.length ? scriptSources.map((source,index) => <div key={index}><span>{source.story_title} · {source.source_name} {source.fetched ? "· Full article" : "· RSS / metadata"}</span><button className="text-button" onClick={() => window.studio.openExternal(source.url)}>Open ↗</button></div>) : <small>Generate a draft to populate source references.</small>}</div>
               <p className="script-disclaimer">ဒီဇာတ်ညွှန်းကို Gemini က ရင်းမြစ်စာသားများအပေါ် အခြေခံပြီး ရေးသားထားခြင်းဖြစ်သည်။ Score၊ ရလဒ်၊ quote၊ roster နှင့် player အချက်အလက်များကို မူရင်းရင်းမြစ်များနှင့် ထပ်မံစစ်ဆေးပြီးမှ အသုံးပြုပါ။</p>
