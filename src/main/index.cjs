@@ -1551,7 +1551,7 @@ app.whenReady().then(() => {
       insertSourceItem.run(source.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,item.analysis?"YouTube video analyzed by Gemini "+item.analysis.model+"; AI timestamps require review.":"YouTube video metadata only; video frames and transcript have not been analyzed.");
       const sourceItem=findSourceItem.get(source.id,item.url);
       linkSource.run(candidate.id,source.id,sourceItem?.id||null,sourceName,item.url);
-      if(existingMomentCount<4&&!findProjectItem.get(id,candidate.id)){
+      if((!item.analysis||Array.isArray(item.analysis.moments)&&item.analysis.moments.length>0)&&existingMomentCount<4&&!findProjectItem.get(id,candidate.id)){
         rank++;db.prepare("INSERT INTO project_story_items(project_id,story_candidate_id,selection_rank) VALUES(?,?,?)").run(id,candidate.id,rank);
         existingMomentCount++;addedToProject++;
       }
