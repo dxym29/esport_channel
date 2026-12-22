@@ -10,5 +10,8 @@ contextBridge.exposeInMainWorld("studio", {
   listSourceItems: (id) => ipcRenderer.invoke("sources:items", id),
   openExternal: (url) => ipcRenderer.invoke("sources:open-external", url),
   saveSource: (source) => ipcRenderer.invoke("sources:save", source),
-  deleteSource: (id) => ipcRenderer.invoke("sources:delete", id)
+  deleteSource: (id) => ipcRenderer.invoke("sources:delete", id),
+  getAutomationSettings: () => ipcRenderer.invoke("automation:get-settings"),
+  saveAutomationSettings: (settings) => ipcRenderer.invoke("automation:save-settings", settings),
+  runCollectionNow: () => ipcRenderer.invoke("automation:run-now")
 });
