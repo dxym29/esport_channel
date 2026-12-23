@@ -304,7 +304,7 @@ export default function App() {
       const visuals = await window.studio.listProjectVisuals(selectedProject.id);
       setProjectVisuals(visuals || []);
       const count = (visuals || []).filter(item => item.media_type === "video" && !String(item.original_name || "").startsWith("GAMEPLAY-BROLL-")).length;
-      const needed = dryRun ? 3 : 8;
+      const needed = dryRun ? 3 : 6;
       if(count < needed) throw new Error("Survival Audit အတွက် real gameplay clips " + needed + " ခုလိုပါတယ်။ လက်ရှိ " + count + " ခုသာ ရှိပါတယ်။ Source search result ကို စစ်ပြီး ထပ်ရှာပါ။");
       setVideoSourceMessage("Auto-harvest ပြီးပါပြီ · YouTube " + Number(discovery.youtube_found || 0) + " · Twitch " + Number(discovery.twitch_found || 0) + " · Reddit " + Number(discovery.reddit_found || 0) + " · Queue " + Number(discovery.source_pool?.queued || 0) + " queued / " + Number(discovery.source_pool?.audited || 0) + " audited / " + Number(discovery.source_pool?.rejected || 0) + " rejected / " + Number(discovery.source_pool?.used || 0) + " used · Downloaded " + Number(discovery.clips_downloaded || 0) + " · Reused " + Number(discovery.clips_reused || 0));
       setAutoProduceMessage("Gemini Vision က clip တစ်ခုချင်းစီရဲ့ timestamp / survival evidence / punishment ကို စစ်နေသည်…");
