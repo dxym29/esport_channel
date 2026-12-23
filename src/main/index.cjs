@@ -2041,8 +2041,10 @@ app.whenReady().then(() => {
     const visualSourceUrls = new Map(visualSourceRows.map(row => [Number(row.visual_id), String(row.source_url || "")]));
     const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND media_type='video' ORDER BY sort_order,id").all(projectId)
       .filter(row => fs.existsSync(row.file_path) && !String(row.original_name || "").startsWith("GAMEPLAY-BROLL-") && !blockedSourceUrls.has(visualSourceUrls.get(Number(row.id)) || ""));
-    const minimumClips = dryRun ? 3 : 6;
-    const targetAudits = dryRun ? 3 : 6;
+    // Ten verified cases give the long-form render enough runtime without padding narration.
+    // Dry-run remains intentionally limited to three clips.
+    const minimumClips = dryRun ? 3 : 10;
+    const targetAudits = dryRun ? 3 : 10;
     if (visuals.length < minimumClips) throw new Error("Survival Audit အတွက် real video clip " + minimumClips + " ခု လိုအပ်ပါတယ်။ လက်ရှိ " + visuals.length + " ခုသာ ရှိပါတယ်။ Source Discovery ကို အရင် run ပါ။");
     const selected = visuals.slice(0, Math.min(clipLimit, visuals.length));
     const staging = path.join(app.getPath("userData"), "media", "survival-audit", "project-" + projectId);
@@ -2186,7 +2188,7 @@ app.whenReady().then(() => {
       audits.push({ visual, clipId, duration, audit: accepted, cached: false });
       if (audits.length >= targetAudits) break;
     }
-    if (audits.length < (dryRun ? 3 : 6)) throw new Error((dryRun ? "3-clip dry run" : "6–8-case long-form") + " အတွက် အတည်ပြုနိုင်တဲ့ Survival case " + (dryRun ? 3 : 6) + " ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ အောင်မြင်ပါတယ်။ Failed clip များကို cache မလုပ်ထားလို့ ပြန်စမ်းနိုင်ပါတယ်။");
+    if (audits.length < (dryRun ? 3 : 10)) throw new Error((dryRun ? "3-clip dry run" : "10-case long-form") + " အတွက် အတည်ပြုနိုင်တဲ့ Survival case " + (dryRun ? 3 : 10) + " ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ အောင်မြင်ပါတယ်။ Cached audits ကို ပြန်သုံးထားပြီး မအောင်မြင်တဲ့ clip များကို ပြန်စမ်းနိုင်ပါတယ်။");
     const casePaths = [];
     const caseDurations = [];
     const allSubtitleCues = [];
