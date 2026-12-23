@@ -676,8 +676,8 @@ function formatYtDlpTime(seconds) {
   const hours=Math.floor(value/3600),minutes=Math.floor((value%3600)/60),secs=value%60;
   return String(hours).padStart(2,"0")+":"+String(minutes).padStart(2,"0")+":"+secs.toFixed(3).padStart(6,"0");
 }
-async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId,downloader,onProgress) {
-  if(!item||item.youtube_license!=="creativeCommon"||item.rights_verified!==true)throw new Error("Video is not verified as Creative Commons by YouTube.");
+async function downloadPublicMomentClip(projectId,item,moment,storyCandidateId,downloader,onProgress) {
+  if(!item||!/^https:\/\//i.test(String(item.url||"")))throw new Error("A public HTTPS video URL is required. Private or access-controlled sources are not supported.");
   const start=Number(moment?.start_seconds),end=Number(moment?.end_seconds);
   const length=end-start;
   if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||length<6||length>30)throw new Error("Moment duration must be between 6 and 30 seconds.");
@@ -716,7 +716,7 @@ async function downloadLicensedMomentClip(projectId,item,moment,storyCandidateId
   const order=Number(db.prepare("SELECT COALESCE(MAX(sort_order),0) AS n FROM project_visuals WHERE project_id=?").get(projectId).n)+1;
   const result=db.prepare("INSERT INTO project_visuals(project_id,file_path,original_name,sort_order,media_type,start_seconds,duration_seconds,story_candidate_id,transition_type) VALUES(?,?,?,?,?,?,?,?,?)")
     .run(projectId,finalPath,finalName,order,"video",0,Math.round(length*1000)/1000,storyCandidateId,"fade");
-  db.prepare("INSERT INTO project_media_attributions(visual_id,project_id,source_title,source_channel,source_url,license,license_url,start_seconds,end_seconds) VALUES(?,?,?,?,?,'Creative Commons Attribution 3.0 Unported','https://creativecommons.org/licenses/by/3.0/',?,?)")
+  db.prepare("INSERT INTO project_media_attributions(visual_id,project_id,source_title,source_channel,source_url,license,license_url,start_seconds,end_seconds) VALUES(?,?,?,?,?,'Not reviewed — human copyright QC required','',?,?)")
     .run(Number(result.lastInsertRowid),projectId,String(item.title||"CS2 video").slice(0,300),String(item.channel_title||"").slice(0,200),item.url,start,end);
   db.prepare("UPDATE project_scripts SET video_path='' WHERE project_id=?").run(projectId);
   return {reused:false,visual:db.prepare("SELECT * FROM project_visuals WHERE id=?").get(Number(result.lastInsertRowid))};
@@ -847,8 +847,8 @@ function initializeDatabase() {
       source_title TEXT NOT NULL DEFAULT '',
       source_channel TEXT NOT NULL DEFAULT '',
       source_url TEXT NOT NULL,
-      license TEXT NOT NULL DEFAULT 'Creative Commons Attribution 3.0 Unported',
-      license_url TEXT NOT NULL DEFAULT 'https://creativecommons.org/licenses/by/3.0/',
+      license TEXT NOT NULL DEFAULT 'Not reviewed — human copyright QC required',
+      license_url TEXT NOT NULL DEFAULT '',
       start_seconds REAL NOT NULL DEFAULT 0,
       end_seconds REAL NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1113,7 +1113,7 @@ app.whenReady().then(() => {
     if (!sessionUrl) {
       const tags = (() => { try { const value=JSON.parse(metadata.tags_json||"[]"); return Array.isArray(value)?value.slice(0,30):[]; } catch { return []; } })();
       const attributions=db.prepare("SELECT DISTINCT a.source_title,a.source_channel,a.source_url,a.license_url FROM project_media_attributions a JOIN project_visuals v ON v.id=a.visual_id WHERE a.project_id=? ORDER BY a.source_channel,a.source_title").all(id);
-      const attributionBlock=attributions.length?"\n\nVIDEO CLIP ATTRIBUTION (Creative Commons BY 3.0)\n"+attributions.map((item,index)=>(index+1)+". "+item.source_title+" — "+item.source_channel+"\nSource: "+item.source_url+"\nLicense: "+item.license_url+"\nChanges: trimmed and edited for this recap.").join("\n\n"):"";
+      const attributionBlock=attributions.length?"\n\nVIDEO SOURCES — HUMAN RIGHTS REVIEW REQUIRED\n"+attributions.map((item,index)=>(index+1)+". "+item.source_title+" — "+item.source_channel+"\nSource: "+item.source_url+"\nReview status: not cleared by the app; verify permissions and applicable license before publishing.\nChanges: segment trimmed and edited for this recap.").join("\n\n"):"";
       const baseDescription=String(metadata.description||"");
       const description=(attributionBlock?baseDescription.slice(0,Math.max(0,5000-attributionBlock.length))+attributionBlock:baseDescription).slice(0,5000);
       const payload = JSON.stringify({ snippet:{title:String(metadata.video_title).slice(0,100),description,tags}, status:{privacyStatus:privacy} });
@@ -1554,8 +1554,11 @@ app.whenReady().then(() => {
             return {video_id:videoId,story_id:null,story_title:category.label,content_type:category.label,moment_kind:category.kind,title:String(sn.title||""),channel_title:String(sn.channelTitle||""),description:String(sn.description||"").slice(0,1200),published_at:String(sn.publishedAt||""),thumbnail_url:String(sn.thumbnails?.medium?.url||sn.thumbnails?.default?.url||""),license:creativeCommonOnly?"YouTube Creative Commons search result — verify video status":"Standard YouTube search result — not cleared for download",search_license_filter:creativeCommonOnly?"creativeCommon":"any",rights_verified:false,url:"https://www.youtube.com/watch?v="+videoId,query:category.query};
           }).filter(Boolean);
         };
-        let items=await fetchSearch(true);
-        if(!items.length)items=await fetchSearch(false);
+        const ccItems=await fetchSearch(true);
+        const allPublicItems=await fetchSearch(false);
+        const byId=new Map();
+        for(const item of [...ccItems,...allPublicItems])byId.set(item.video_id,item);
+        const items=[...byId.values()];
         saveCache.run(id,category.key,category.query,JSON.stringify(items));results.push(...items);
       }catch(error){
         failed++;console.warn("YouTube "+category.label+" discovery failed:",error.message);
@@ -1584,7 +1587,7 @@ app.whenReady().then(() => {
             item.tags=Array.isArray(detail.snippet?.tags)?detail.snippet.tags.slice(0,20):[];
             item.youtube_license=String(detail.status?.license||"youtube");
             item.rights_verified=item.youtube_license==="creativeCommon";
-            item.license=item.rights_verified?"YouTube Creative Commons (CC BY) — attribution required":"Standard YouTube license — not downloaded automatically";
+            item.license=item.rights_verified?"YouTube labels this Creative Commons — human review still required":"YouTube standard/unverified — downloaded for private editorial review; human clearance required";
             const titleText=(item.title+" "+item.description+" "+item.tags.join(" ")).toLowerCase();
             const keywordScore=(/1v[345]|clutch|ace|quad kill|multi.kill|comeback|overtime|insane|crazy|funny|wtf|fail|whiff|reaction|best play/.test(titleText)?35:0);
             const viewScore=Math.min(30,Math.log10(Math.max(1,item.view_count))*5);
@@ -1593,7 +1596,7 @@ app.whenReady().then(() => {
             const durationScore=item.duration_seconds>=20&&item.duration_seconds<=900?15:0;
             item.moment_score=Math.round(keywordScore+viewScore+freshnessScore+durationScore);
           }
-          unique.sort((a,b)=>Number(Boolean(b.rights_verified))-Number(Boolean(a.rights_verified))||Number(b.moment_score||0)-Number(a.moment_score||0));
+          unique.sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
         }
       }catch(error){console.warn("Could not enrich YouTube moment candidates:",error.message);}
     }
@@ -1669,8 +1672,8 @@ app.whenReady().then(() => {
       item.story_id=candidate.id;
       item.project_selected=Boolean(findProjectItem.get(id,candidate.id));
     }
-    let clipsDownloaded=0,clipsReused=0,clipDownloadFailed=0,unlicensedCandidates=unique.filter(item=>item.analysis&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length&&!item.rights_verified).length;
-    const clipCandidates=unique.filter(item=>item.project_selected&&item.story_id&&item.analysis&&item.rights_verified&&Array.isArray(item.analysis.moments));
+    let clipsDownloaded=0,clipsReused=0,clipDownloadFailed=0,humanRightsReviewCandidates=unique.filter(item=>item.analysis&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length).length;
+    const clipCandidates=unique.filter(item=>item.project_selected&&item.story_id&&item.analysis&&Array.isArray(item.analysis.moments));
     const clipJobs=[];
     let plannedClipSeconds=0;
     for(const item of clipCandidates){
@@ -1690,9 +1693,9 @@ app.whenReady().then(() => {
         const downloader=await resolveYtDlp(id);
         for(let index=0;index<clipJobs.length;index++){
           const job=clipJobs[index];
-          emitMomentProgress(id,{index:index+1,total:clipJobs.length,status:"downloading",title:job.item.title,message:"Creative Commons Gameplay Clip ကို ဖြတ်ယူနေသည်…"});
+          emitMomentProgress(id,{index:index+1,total:clipJobs.length,status:"downloading",title:job.item.title,message:"yt-dlp နဲ့ Public Video Moment ကို ဖြတ်ယူနေသည်…"});
           try{
-            const result=await downloadLicensedMomentClip(id,job.item,job.moment,job.item.story_id,downloader,progress=>emitMomentProgress(id,{index:index+1,total:clipJobs.length,...progress}));
+            const result=await downloadPublicMomentClip(id,job.item,job.moment,job.item.story_id,downloader,progress=>emitMomentProgress(id,{index:index+1,total:clipJobs.length,...progress}));
             if(result.reused)clipsReused++;else clipsDownloaded++;
           }catch(error){
             clipDownloadFailed++;
@@ -1709,7 +1712,7 @@ app.whenReady().then(() => {
     }
     const projectStories=db.prepare("SELECT c.*,ps.selection_rank FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id").all(id);
     const projectVisuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
-    return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,unlicensed_candidates:unlicensedCandidates,project_stories:projectStories,project_visuals:projectVisuals};
+    return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
   });
 
   ipcMain.handle("projects:visuals:generate-cards", async (_event, projectId) => generateEditorialVisualCards(projectId));
