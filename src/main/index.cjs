@@ -8,6 +8,7 @@ const zlib = require("node:zlib");
 const { spawn } = require("node:child_process");
 const Database = require("better-sqlite3");
 const { discoverTwitchCS2Clips } = require("./twitch-discovery.cjs");
+const { discoverRedditCS2Videos } = require("./reddit-discovery.cjs");
 
 let mainWindow;
 let db;
@@ -1568,7 +1569,7 @@ app.whenReady().then(() => {
         if(stale){try{const items=JSON.parse(stale.items_json||"[]");if(Array.isArray(items))results.push(...items);}catch{}}
       }
     }
-    let twitchFailed=0,twitchFound=0;
+    let twitchFailed=0,twitchFound=0,redditFailed=0,redditFound=0;
     if(twitchConfigured){
       try{
         emitMomentProgress(id,{status:"searching_twitch",message:"Twitch public CS2 Clips ကိုရှာဖွေနေသည်…"});
@@ -1581,8 +1582,13 @@ app.whenReady().then(() => {
         }
       }catch(error){twitchFailed++;console.warn("Twitch CS2 clip discovery failed:",error.message);}
     }
+    try{
+      emitMomentProgress(id,{status:"searching_reddit",message:"Reddit CS2 public video posts ကိုရှာဖွေနေသည်…"});
+      const reddit=await discoverRedditCS2Videos();
+      results.push(...reddit.items);redditFound=reddit.items.length;redditFailed=Number(reddit.failed||0);
+    }catch(error){redditFailed++;console.warn("Reddit CS2 discovery failed:",error.message);}
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()].sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
-    const youtubeItems=unique.filter(item=>item.platform!=="Twitch");
+    const youtubeItems=unique.filter(item=>!item.platform||item.platform==="YouTube");
     if(youtubeItems.length&&apiKey){
       try{
         const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
@@ -1624,10 +1630,10 @@ app.whenReady().then(() => {
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
       const item=analysisCandidates[index];
-      let analysis=item.platform==="Twitch"&&item.analysis?item.analysis:null;
+      let analysis=item.platform&&item.platform!=="YouTube"&&item.analysis?item.analysis:null;
       const cachedAnalysis=readAnalysis.get(item.video_id);
       if(!analysis&&cachedAnalysis){try{analysis=JSON.parse(cachedAnalysis.analysis_json||"{}");analysisCacheHits++;}catch{}}
-      if(!analysis&&item.platform!=="Twitch"){
+      if(!analysis&&(!item.platform||item.platform==="YouTube")){
         const durationSeconds=Math.max(0,Number(item.duration_seconds||0));
         if(durationSeconds>0&&dailyVideoSeconds+durationSeconds>8*60*60){
           item.analysis_error="Gemini YouTube video-analysis daily 8-hour allowance reached; metadata retained for a later run.";
@@ -1644,7 +1650,7 @@ app.whenReady().then(() => {
             saveAnalysisError.run(item.video_id,item.url,item.analysis_error);
           }
         }
-      }else if(item.platform!=="Twitch"){
+      }else if(!item.platform||item.platform==="YouTube"){
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"cached",message:"ယခင် Gemini video analysis ကို ပြန်သုံးနေသည်။"});
       }else{
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_match",message:"Twitch clip caption/title ကိုက်ညီမှုဖြင့် ရွေးထားသည်။ Visual QC လိုအပ်သည်။"});
@@ -1659,10 +1665,10 @@ app.whenReady().then(() => {
     }
     const sourceName="YouTube CS2 Moment Discovery";
     const getDiscoverySource=(platform)=>{
-      const name=platform==="Twitch"?"Twitch CS2 Public Clips":sourceName;
-      const url=platform==="Twitch"?"https://www.twitch.tv/":"https://www.youtube.com/";
+      const name=platform==="Twitch"?"Twitch CS2 Public Clips":platform==="Reddit"?"Reddit CS2 Community Clips":sourceName;
+      const url=platform==="Twitch"?"https://www.twitch.tv/":platform==="Reddit"?"https://www.reddit.com/":"https://www.youtube.com/";
       let row=db.prepare("SELECT id FROM sources WHERE name=? AND url=? LIMIT 1").get(name,url);
-      if(!row){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(name,"Video Discovery",url,platform==="Twitch"?"Public Twitch CS2 clips; metadata matching only, human review required.":"YouTube public video metadata and Gemini video analysis; human review required.");row={id:Number(inserted.lastInsertRowid)};}
+      if(!row){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(name,"Video Discovery",url,platform==="Twitch"?"Public Twitch CS2 clips; metadata matching only, human review required.":platform==="Reddit"?"Reddit public CS2-hosted clips; title matching only, human review required.":"YouTube public video metadata and Gemini video analysis; human review required.");row={id:Number(inserted.lastInsertRowid)};}
       return {id:Number(row.id),name};
     };
     const findCandidate=db.prepare("SELECT id FROM story_candidates WHERE canonical_url=?");
@@ -1683,10 +1689,10 @@ app.whenReady().then(() => {
       const description=[metadataDescription,analysisDescription].filter(Boolean).join("\n\n");
       let candidate=findCandidate.get(item.url);
       if(!candidate){const inserted=insertCandidate.run(item.url,item.title||"CS2 Moment",description,item.published_at||"");candidate={id:Number(inserted.lastInsertRowid)};}
-      const analysisStatus=item.platform==="Twitch"?"metadata_match":item.analysis?"video_analyzed":"metadata_only";
-      const researchSummary=item.platform==="Twitch"?"Twitch clip selected by game category and title/caption metadata only; the actual visual event has not been verified.":item.analysis?"Gemini analyzed the public video and extracted "+Number(item.analysis.moments?.length||0)+" timestamped moment(s); AI timestamps require review.":"Video title/description metadata only; inspect the source video before asserting the exact gameplay event.";
+      const analysisStatus=item.platform&&item.platform!=="YouTube"?"metadata_match":item.analysis?"video_analyzed":"metadata_only";
+      const researchSummary=item.platform&&item.platform!=="YouTube"?item.platform+" clip selected by CS2 community/title metadata only; the actual visual event has not been verified.":item.analysis?"Gemini analyzed the public video and extracted "+Number(item.analysis.moments?.length||0)+" timestamped moment(s); AI timestamps require review.":"Video title/description metadata only; inspect the source video before asserting the exact gameplay event.";
       updateCandidate.run(item.title||"CS2 Moment",description,item.published_at||"",item.moment_kind||"Gameplay Moment",category?.key==="moment_clutch"||category?.key==="moment_bestplay"?3:2,3,JSON.stringify([item.content_type,item.channel_title]),analysisStatus,researchSummary,candidate.id);
-      insertSourceItem.run(itemSource.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,item.platform==="Twitch"?"Twitch clip metadata matched; visual event not independently analyzed.":item.analysis?"YouTube video analyzed by Gemini "+item.analysis.model+"; AI timestamps require review.":"YouTube video metadata only; video frames and transcript have not been analyzed.");
+      insertSourceItem.run(itemSource.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,item.platform&&item.platform!=="YouTube"?item.platform+" clip metadata matched; visual event not independently analyzed.":item.analysis?"YouTube video analyzed by Gemini "+item.analysis.model+"; AI timestamps require review.":"YouTube video metadata only; video frames and transcript have not been analyzed.");
       const sourceItem=findSourceItem.get(itemSource.id,item.url);
       linkSource.run(candidate.id,itemSource.id,sourceItem?.id||null,itemSource.name,item.url);
       if((!item.analysis||Array.isArray(item.analysis.moments)&&item.analysis.moments.length>0)&&existingMomentCount<4&&!findProjectItem.get(id,candidate.id)){
@@ -1736,7 +1742,7 @@ app.whenReady().then(() => {
     }
     const projectStories=db.prepare("SELECT c.*,ps.selection_rank FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id").all(id);
     const projectVisuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
-    return {items:unique,found:unique.length,failed:failed+twitchFailed,categories_searched:(apiKey?categories.length:0)+1,twitch_found:twitchFound,twitch_failed:twitchFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
+    return {items:unique,found:unique.length,failed:failed+twitchFailed+redditFailed,categories_searched:(apiKey?categories.length:0)+2,twitch_found:twitchFound,twitch_failed:twitchFailed,reddit_found:redditFound,reddit_failed:redditFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
   });
 
   ipcMain.handle("projects:visuals:generate-cards", async (_event, projectId) => generateEditorialVisualCards(projectId));
