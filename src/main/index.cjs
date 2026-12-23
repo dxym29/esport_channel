@@ -1582,11 +1582,12 @@ app.whenReady().then(() => {
       }catch(error){twitchFailed++;console.warn("Twitch CS2 clip discovery failed:",error.message);}
     }
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()].sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
-    if(unique.length&&apiKey){
+    const youtubeItems=unique.filter(item=>item.platform!=="Twitch");
+    if(youtubeItems.length&&apiKey){
       try{
         const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
         detailUrl.searchParams.set("part","snippet,contentDetails,statistics,status");
-        detailUrl.searchParams.set("id",unique.map(item=>item.video_id).slice(0,50).join(","));
+        detailUrl.searchParams.set("id",youtubeItems.map(item=>item.video_id).slice(0,50).join(","));
         detailUrl.searchParams.set("key",apiKey);
         const detailResponse=await youtubeRequest(detailUrl.toString());
         const detailData=JSON.parse(detailResponse.body||"{}");
