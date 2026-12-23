@@ -2235,7 +2235,7 @@ app.whenReady().then(() => {
           const cueStart = segmentStart + elapsed;
           elapsed += cueIndex === subtitleParts.length - 1 ? segmentDuration - elapsed : segmentDuration * weight / totalWeight;
           const cueEnd = segmentStart + elapsed;
-          allSubtitleCues.push((allSubtitleCues.length + 1) + "\\n" + formatSrtTime(cueStart) + " --> " + formatSrtTime(cueEnd) + "\\n" + subtitleParts[cueIndex]);
+          allSubtitleCues.push((allSubtitleCues.length + 1) + "\n" + formatSrtTime(cueStart) + " --> " + formatSrtTime(cueEnd) + "\n" + subtitleParts[cueIndex]);
         }
       }
       const caseDuration = partDurations.reduce((sum, value) => sum + value, 0);
