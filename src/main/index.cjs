@@ -1816,7 +1816,7 @@ app.whenReady().then(() => {
             item.rights_verified=item.youtube_license==="creativeCommon";
             item.license=item.rights_verified?"YouTube labels this Creative Commons — human review still required":"YouTube standard/unverified — downloaded for private editorial review; human clearance required";
             const titleText=(item.title+" "+item.description+" "+item.tags.join(" ")).toLowerCase();
-            const keywordScore=(/1v[345]|clutch|ace|quad kill|multi.kill|comeback|overtime|insane|crazy|funny|wtf|fail|whiff|reaction|best play/.test(titleText)?35:0);
+            const keywordScore=(/throw|throwing|choke|whiff|team.?kill|\\btk\\b|silver moments|economy mistake|overpeek|bad peek|misplay|mistake|1v[345]|clutch|ace|quad kill|multi.kill|comeback|overtime|insane|crazy|funny|wtf|fail|reaction|best play|cringe/.test(titleText)?45:0);
             const viewScore=Math.min(30,Math.log10(Math.max(1,item.view_count))*5);
             const ageDays=Math.max(0,(Date.now()-Date.parse(item.published_at||""))/86400000);
             const freshnessScore=Math.max(0,20-ageDays/4.5);
@@ -1831,16 +1831,19 @@ app.whenReady().then(() => {
     const readAnalysis=db.prepare("SELECT analysis_json FROM moment_video_analyses WHERE video_id=? AND status='completed' AND analysis_json LIKE '%\\\"processing\\\":\\\"downloaded-file\\\"%'");
     const saveAnalysis=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,duration_seconds,analyzed_at,updated_at) VALUES(?,?,?,'completed',?,'',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET video_url=excluded.video_url,model=excluded.model,status='completed',analysis_json=excluded.analysis_json,error='',duration_seconds=excluded.duration_seconds,analyzed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP");
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
-    const preferredVideoCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube");
+    const sourcePool = mergeSourcePool(id, unique);
+    const sourcePoolById = new Map(sourcePool.items.map(item => [String(item.clip_id), item]));
+    const sourcePoolAvailable = item => !["used", "rejected", "audited"].includes(sourcePoolById.get(String(item.video_id))?.status);
+    const preferredVideoCandidates=unique.filter(item=>(!item.platform||item.platform==="YouTube")&&sourcePoolAvailable(item));
     // A completed video from another theme must not become the default source for today's recap.
     const priorThemeRows=db.prepare("SELECT video_id,analysis_json FROM moment_video_analyses").all();
     const priorThemeByVideo=new Map();
     for(const row of priorThemeRows){try{priorThemeByVideo.set(String(row.video_id),String(JSON.parse(row.analysis_json||"{}").selected_theme||""));}catch{}}
     const freshForTheme=(item)=>!priorThemeByVideo.has(String(item.video_id))||priorThemeByVideo.get(String(item.video_id))===selectedTheme.label;
-    const analysisCandidates=[...preferredVideoCandidates.filter(freshForTheme).slice(0,5),...unique.filter(item=>item.platform==="Twitch"&&freshForTheme(item)).slice(0,3)];
+    const analysisCandidates=themeId==="survival_audit" ? [...preferredVideoCandidates.filter(freshForTheme).slice(0,10),...unique.filter(item=>item.platform==="Twitch"&&freshForTheme(item)&&sourcePoolAvailable(item)).slice(0,8)] : [...preferredVideoCandidates.filter(freshForTheme).slice(0,5),...unique.filter(item=>item.platform==="Twitch"&&freshForTheme(item)).slice(0,3)];
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
-      if(index>0&&unique.some(candidate=>candidate.analysis?.processing==="downloaded-file"&&candidate.analysis.is_cs2===true&&candidate.analysis.theme_match===true&&Array.isArray(candidate.analysis.moments)&&candidate.analysis.moments.length>0))break;
+      if(themeId!=="survival_audit"&&index>0&&unique.some(candidate=>candidate.analysis?.processing==="downloaded-file"&&candidate.analysis.is_cs2===true&&candidate.analysis.theme_match===true&&Array.isArray(candidate.analysis.moments)&&candidate.analysis.moments.length>0))break;
       const item=analysisCandidates[index];
       let analysis=null;
       const cachedAnalysis=readAnalysis.get(item.video_id);
