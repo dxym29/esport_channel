@@ -84,7 +84,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
   const height = Number(preset.height) || 1080;
   const freezeLabel = audit.survival_before_pct == null ? "SURVIVAL: UNKNOWN" : "SURVIVAL: " + audit.survival_before_pct + "%";
   const punishment = "PUNISHMENT SCORE: " + audit.punishment_score + "/100";
-  const verdict = String(audit.verdict_tag || "UNKNOWN");
+  const verdict = String(audit.verdict_tag || "UNKNOWN") + " · " + (audit.survival_after_pct == null ? "AFTER UNKNOWN" : "AFTER " + audit.survival_after_pct + "%");
   await run(ffmpeg, ["-hide_banner", "-y", "-ss", String(freezeAt), "-i", clipPath, "-frames:v", "1", "-vf", base + ",format=rgb24", freezePath], 90000);
   if (!fs.existsSync(freezePath) || fs.statSync(freezePath).size < 1000) throw new Error("Could not extract the freeze frame.");
   const preDuration = Math.max(0.1, freezeAt);
