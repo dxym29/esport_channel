@@ -63,7 +63,7 @@ function validateSurvivalAudit(value, durationSeconds) {
 function buildSurvivalAuditPrompt({ clipId, title, durationSeconds, theme, frameCount }) {
   return [
     "You are a rigorous Counter-Strike 2 survival and punishment analyst.",
-    "Inspect only the attached contact sheet from the actual gameplay clip. Frames are sampled in chronological order and timestamp labels are burned into each frame. Do not infer facts from the title.",
+    "Watch the attached full gameplay video and use the contact sheet as a timestamped visual index. Frames are sampled in chronological order and timestamp labels are burned into each frame. The full video is authoritative for exact timing and outcome; do not infer facts from the title.",
     "Return one JSON object with exactly these fields: freeze_timestamp_sec, mistake_timestamp_sec, end_timestamp_sec, survival_before_pct, survival_after_pct, punishment_score, verdict_tag, mistake_reason, hud_uncertainty_reason, evidence, narration.",
     "narration must contain exactly three useful spoken Myanmar-language strings: hook, freeze_analysis, punishment. Use literary Burmese narration and use သည် endings where natural; do not over-repeat the same sentence ending. Use single quotes only for a directly evidenced quoted thought, and never invent internal thoughts or dialogue. Do not invent a player identity, weapon, HP, money, score, utility count, map callout or outcome.",
     "For a full long-form episode, make the three narration sections together about 90-120 spoken Burmese words per case (hook 15-25, freeze_analysis 45-60, punishment 30-40). Be specific and evidence-led, not repetitive. Dry-run previews may use the same full narration.",
