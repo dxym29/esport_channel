@@ -48,7 +48,19 @@ function mergeSourcePool(projectId, candidates) {
       platform: String(candidate.platform || previous.platform || "YouTube"),
       title: String(candidate.title || previous.title || "").slice(0, 300),
       channel: String(candidate.channel_title || previous.channel || "").slice(0, 160),
+      description: String(candidate.description || previous.description || "").slice(0, 1600),
+      published_at: String(candidate.published_at || previous.published_at || ""),
+      thumbnail_url: String(candidate.thumbnail_url || previous.thumbnail_url || ""),
       duration_seconds: Number(candidate.duration_seconds || previous.duration_seconds || 0),
+      view_count: Number(candidate.view_count || previous.view_count || 0),
+      moment_score: Number(candidate.moment_score || previous.moment_score || 0),
+      content_type: String(candidate.content_type || previous.content_type || ""),
+      story_title: String(candidate.story_title || previous.story_title || ""),
+      moment_kind: String(candidate.moment_kind || previous.moment_kind || ""),
+      fail_signal: candidate.fail_signal === true || previous.fail_signal === true,
+      license: String(candidate.license || previous.license || ""),
+      youtube_license: String(candidate.youtube_license || previous.youtube_license || ""),
+      rights_verified: candidate.rights_verified === true || previous.rights_verified === true,
       query: String(candidate.query || previous.query || "").slice(0, 300),
       discovered_at: previous.discovered_at || new Date().toISOString(),
       status: previous.status || "queued", last_error: previous.last_error || ""
@@ -1845,6 +1857,24 @@ app.whenReady().then(() => {
     const sourcePool = mergeSourcePool(id, unique);
     const sourcePoolById = new Map(sourcePool.items.map(item => [String(item.clip_id), item]));
     const sourcePoolAvailable = item => !["used", "rejected", "audited"].includes(sourcePoolById.get(String(item.video_id))?.status);
+    const existingCandidateIds = new Set(unique.map(item => String(item.video_id)));
+    for (const queued of sourcePool.items.filter(item => item.status === "queued")) {
+      if (existingCandidateIds.has(String(queued.clip_id))) continue;
+      unique.push({
+        video_id: String(queued.clip_id), platform: String(queued.platform || "YouTube"),
+        url: String(queued.url || ""), title: String(queued.title || "CS2 source candidate"),
+        channel_title: String(queued.channel || ""), description: String(queued.description || ""),
+        published_at: String(queued.published_at || ""), thumbnail_url: String(queued.thumbnail_url || ""),
+        duration_seconds: Number(queued.duration_seconds || 0), view_count: Number(queued.view_count || 0),
+        moment_score: Number(queued.moment_score || 0), content_type: String(queued.content_type || "Queued CS2 candidate"),
+        story_title: String(queued.story_title || "Queued CS2 candidate"), moment_kind: String(queued.moment_kind || "Gameplay Moment"),
+        fail_signal: queued.fail_signal === true, license: String(queued.license || "Not rights-cleared — human review required"),
+        youtube_license: String(queued.youtube_license || ""), rights_verified: queued.rights_verified === true,
+        query: String(queued.query || ""), selected_theme: selectedTheme.label
+      });
+      existingCandidateIds.add(String(queued.clip_id));
+    }
+    unique.sort((a,b) => Number(b.moment_score || 0) - Number(a.moment_score || 0));
     const preferredVideoCandidates=unique.filter(item=>(!item.platform||item.platform==="YouTube")&&sourcePoolAvailable(item));
     // A completed video from another theme must not become the default source for today's recap.
     const priorThemeRows=db.prepare("SELECT video_id,analysis_json FROM moment_video_analyses").all();
