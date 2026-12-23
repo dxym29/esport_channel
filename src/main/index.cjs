@@ -69,6 +69,17 @@ function updateSourcePoolItem(projectId, clipId, status, patch = {}) {
   writeSourcePool(projectId, pool);
   return pool;
 }
+function updateSourcePoolByUrl(projectId, url, status, patch = {}) {
+  const pool = readSourcePool(projectId);
+  const item = pool.items.find(row => String(row.url) === String(url));
+  if (!item) return pool;
+  if (["queued", "audited", "rejected", "used"].includes(status)) item.status = status;
+  Object.assign(item, patch);
+  if (status === "audited") item.audited_at = new Date().toISOString();
+  if (status === "used") item.used_at = new Date().toISOString();
+  writeSourcePool(projectId, pool);
+  return pool;
+}
 function sourcePoolCounts(pool) {
   const counts = { total: 0, queued: 0, audited: 0, rejected: 0, used: 0 };
   for (const item of pool.items || []) {
@@ -1873,6 +1884,7 @@ app.whenReady().then(() => {
       }
       if(analysis){
         item.analysis=analysis;
+        if(analysis.processing==="downloaded-file"&&(analysis.is_cs2!==true||analysis.theme_match!==true||!Array.isArray(analysis.moments)||!analysis.moments.length)) updateSourcePoolItem(id,item.video_id,"rejected",{last_error:"Gemini video analysis did not verify a usable CS2 moment."});
         momentsDetected+=Array.isArray(analysis.moments)?analysis.moments.length:0;
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"completed",moments:Array.isArray(analysis.moments)?analysis.moments.length:0,message:"Download လုပ်ထားတဲ့ Video ကို Gemini ကကြည့်ပြီး Theme စစ်ဆေးပြီးပါပြီ။"});
       }else{
@@ -1920,7 +1932,7 @@ app.whenReady().then(() => {
       item.project_selected=Boolean(findProjectItem.get(id,candidate.id));
     }
     let clipsDownloaded=0,clipsReused=0,clipDownloadFailed=0,humanRightsReviewCandidates=unique.filter(item=>item.analysis&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length).length;
-    const clipCandidates=unique.filter(item=>item.story_id&&item.analysis&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length>0);
+    const clipCandidates=unique.filter(item=>item.story_id&&sourcePoolAvailable(item)&&item.analysis&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length>0);
     const clipJobs=[];
     let plannedClipSeconds=0;
     for(const item of clipCandidates){
