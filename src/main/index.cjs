@@ -2041,7 +2041,7 @@ app.whenReady().then(() => {
       subtitleCursor += caseDuration;
       const casePath = path.join(exportDir, "case-" + String(index + 1).padStart(2, "0") + "-" + item.clipId + ".mp4");
       emitMomentProgress(projectId, { status: "survival_render", index: index + 1, total: audits.length, title: item.visual.original_name, message: "Freeze frame / survival meter / punishment card ကို CPU render လုပ်နေသည်…" });
-      await renderSurvivalCase({ ffmpeg, clipPath: item.visual.file_path, audit: item.audit, narrationPath: caseAudio, outputPath: casePath, workDir: caseDir, preset });
+      await renderSurvivalCase({ ffmpeg, clipPath: item.visual.file_path, audit: item.audit, narrationPath: caseAudio, audioDurationSeconds: caseDuration, outputPath: casePath, workDir: caseDir, preset });
       casePaths.push(casePath);
       caseAudioPaths.push(caseAudio);
     }
