@@ -97,7 +97,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
   const audioProbe = await run(ffprobe, ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", clipPath], 15000).catch(() => ({ stdout: "" }));
   const hasSourceAudio = Boolean(String(audioProbe.stdout || "").trim());
   const audioFilter = hasSourceAudio
-    ? "[0:a]aresample=48000,volume=0.10[game];[3:a]aresample=48000,volume=1.0[narr];[4:a]volume=0.06,adelay=" + Math.round((preDuration + hold + postDuration / slow) * 1000) + "|0[sfx];[narr][game][sfx]amix=inputs=3:duration=first:dropout_transition=0,alimiter=limit=0.95,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]"
+    ? "[0:a]aresample=48000,volume=0.10[game];[3:a]aresample=48000,volume=1.0[narr];[4:a]volume=0.06,adelay=" + Math.round((preDuration + hold + postDuration / slow) * 1000) + "[sfx];[narr][game][sfx]amix=inputs=3:duration=first:dropout_transition=0,alimiter=limit=0.95,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]"
     : "[3:a]aresample=48000,volume=1.0[narr];[4:a]volume=0.06,adelay=" + Math.round((preDuration + hold + postDuration / slow) * 1000) + "|0[sfx];[narr][sfx]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]";
   const args = [
     "-hide_banner", "-y", "-i", clipPath,
