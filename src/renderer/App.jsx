@@ -293,6 +293,10 @@ export default function App() {
     setAutoProduceMessage(dryRun ? "3-clip dry run · Source ရှာပြီး Gemini Vision / Nara / FFmpeg စစ်ဆေးနေသည်…" : "Survival & Punishment Audit · Source ရှာဖွေပြီး 8–12 မိနစ် case pipeline လုပ်နေသည်…");
     setVideoSourceMessage("");
     setRenderMessage("");
+    setRenderPath("");
+    setNarrationPath("");
+    setSubtitleSrt("");
+    setQcApproved(false);
     try {
       const discovery = await window.studio.searchProjectVideoSources({projectId:selectedProject.id,theme:recapTheme});
       setVideoSources(discovery.items || []);
