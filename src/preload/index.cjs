@@ -26,7 +26,6 @@ contextBridge.exposeInMainWorld("studio", {
   saveProjectQC: (payload) => ipcRenderer.invoke("projects:qc:save", payload),
   approveProjectQC: (projectId) => ipcRenderer.invoke("projects:qc:approve", projectId),
   listProjectVisuals: (projectId) => ipcRenderer.invoke("projects:visuals:list", projectId),
-  generateProjectVisualCards: (projectId) => ipcRenderer.invoke("projects:visuals:generate-cards", projectId),
   searchProjectVideoSources: (projectId) => ipcRenderer.invoke("projects:video-sources:search", projectId),
   addProjectVisuals: (projectId) => ipcRenderer.invoke("projects:visuals:add", projectId),
   removeProjectVisual: (payload) => ipcRenderer.invoke("projects:visuals:remove", payload),
