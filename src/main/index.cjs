@@ -1954,7 +1954,7 @@ app.whenReady().then(() => {
     for (let index = 0; index < selected.length; index++) {
       const visual = selected[index];
       const stat = fs.statSync(visual.file_path);
-      const clipId = String(visual.original_name || path.basename(visual.file_path)).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 160);
+      const clipId = String(visual.original_name || path.basename(visual.file_path)).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 80);
       const fingerprint = crypto.createHash("sha256").update([visual.file_path, stat.size, stat.mtimeMs].join("|")).digest("hex");
       const cached = db.prepare("SELECT * FROM survival_clip_audits WHERE project_id=? AND clip_id=?").get(projectId, clipId);
       if (cached && cached.source_fingerprint === fingerprint && cached.status === "complete") {
