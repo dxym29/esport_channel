@@ -405,7 +405,7 @@ function buildAudioAlignedSrt(segments, durations) {
       const cueDuration = usable * weights[captionIndex] / totalWeight;
       const start = segmentCursor;
       const end = captionIndex === captions.length - 1 ? cursor + duration : Math.min(cursor + duration, start + cueDuration);
-      entries.push((entries.length + 1) + "\n" + formatSrtTime(Math.round(start * 1000)) + " --> " + formatSrtTime(Math.round(end * 1000)) + "\n" + line);
+      entries.push((entries.length + 1) + "\n" + formatSrtTime(start) + " --> " + formatSrtTime(end) + "\n" + line);
       segmentCursor = end + gap;
     });
     cursor += duration;
@@ -482,6 +482,18 @@ function readWavDuration(filePath) {
     if (!byteRate || !dataBytes) throw new Error("Could not read WAV duration metadata.");
     return dataBytes / byteRate;
   } finally { fs.closeSync(fd); }
+}
+
+async function probeMediaDuration(filePath) {
+  const configured=String(process.env.FFMPEG_PATH||"ffmpeg").trim().replace(/^"|"$/g,"");
+  const ffprobe=path.isAbsolute(configured)
+    ? path.join(path.dirname(configured),process.platform==="win32"?"ffprobe.exe":"ffprobe")
+    : (process.platform==="win32"?"ffprobe.exe":"ffprobe");
+  try{
+    const result=await runChildProcess(ffprobe,["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",filePath],{timeoutMs:20000});
+    const duration=Number(String(result.stdout||"").trim().split(/\s+/)[0]);
+    return Number.isFinite(duration)&&duration>0?duration:null;
+  }catch{return null;}
 }
 
 function runChildProcess(executable, args, options = {}) {
@@ -684,6 +696,53 @@ async function analyzeDownloadedPublicVideo(projectId,item,downloader) {
   }
 }
 
+async function ensureGameplayBroll(projectId,downloader,requiredDuration=0) {
+  const existing=db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND original_name LIKE 'GAMEPLAY-BROLL-%' ORDER BY id DESC").all(projectId)
+    .find(row=>fs.existsSync(row.file_path));
+  if(existing)return {reused:true,visual:existing};
+  const apiKey=String(process.env.YOUTUBE_API_KEY||"").trim();
+  if(!apiKey)throw new Error("YOUTUBE_API_KEY မရှိလို့ အစားထိုး CS2 gameplay ရှာမရပါ။");
+  emitMomentProgress(projectId,{status:"gameplay_fallback_search",message:"သက်ဆိုင်ရာ moment clip မလုံလောက်သဖြင့် CS2 full-match gameplay B-roll ရှာနေသည်…"});
+  const searchUrl=new URL("https://www.googleapis.com/youtube/v3/search");
+  searchUrl.searchParams.set("part","snippet");searchUrl.searchParams.set("type","video");searchUrl.searchParams.set("videoDuration","long");
+  searchUrl.searchParams.set("videoEmbeddable","true");searchUrl.searchParams.set("safeSearch","strict");searchUrl.searchParams.set("maxResults","10");
+  searchUrl.searchParams.set("order","relevance");searchUrl.searchParams.set("q","Counter-Strike 2 CS2 full match gameplay POV demo no commentary");
+  searchUrl.searchParams.set("key",apiKey);
+  const searchResponse=await youtubeRequest(searchUrl.toString());let searchData={};try{searchData=JSON.parse(searchResponse.body||"{}");}catch{}
+  if(searchResponse.status<200||searchResponse.status>=300)throw new Error(searchData?.error?.message||("Gameplay search HTTP "+searchResponse.status));
+  const ids=[...new Set((searchData.items||[]).map(row=>String(row.id?.videoId||"")).filter(id=>/^[A-Za-z0-9_-]{11}$/.test(id)))];
+  if(!ids.length)throw new Error("အစားထိုး CS2 full-match gameplay video မတွေ့ပါ။");
+  const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
+  detailUrl.searchParams.set("part","snippet,contentDetails,status");detailUrl.searchParams.set("id",ids.join(","));detailUrl.searchParams.set("key",apiKey);
+  const detailResponse=await youtubeRequest(detailUrl.toString());let detailData={};try{detailData=JSON.parse(detailResponse.body||"{}");}catch{}
+  if(detailResponse.status<200||detailResponse.status>=300)throw new Error(detailData?.error?.message||("Gameplay details HTTP "+detailResponse.status));
+  const parseDuration=value=>{const m=String(value||"").match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);return m?Number(m[1]||0)*3600+Number(m[2]||0)*60+Number(m[3]||0):0;};
+  const candidates=(detailData.items||[]).filter(row=>row.status?.privacyStatus==="public")
+    .map(row=>({row,duration:parseDuration(row.contentDetails?.duration)}))
+    .filter(item=>item.duration>=Math.max(600,Number(requiredDuration||0)+20)&&item.duration<=1800)
+    .sort((a,b)=>a.duration-b.duration);
+  if(!candidates.length)throw new Error("Narration ကြာချိန်ထက်ရှည်ပြီး 10–30 မိနစ်အတွင်းရှိတဲ့ public CS2 gameplay မတွေ့ပါ။");
+  const chosen=candidates[0].row,videoId=String(chosen.id);
+  const item={video_id:videoId,url:"https://www.youtube.com/watch?v="+videoId,title:String(chosen.snippet?.title||"CS2 Full Match Gameplay"),duration_seconds:candidates[0].duration,platform:"YouTube"};
+  emitMomentProgress(projectId,{status:"gameplay_fallback_download",title:item.title,message:"အစားထိုး CS2 gameplay full video ကို download လုပ်နေသည်…"});
+  const staged=await downloadFullVideoForAnalysis(projectId,item,downloader);
+  const videoDir=path.join(app.getPath("userData"),"media","project-"+projectId,"visuals");
+  fs.mkdirSync(videoDir,{recursive:true});
+  const ext=path.extname(staged).toLowerCase()||".mp4";
+  const finalName="GAMEPLAY-BROLL-"+videoId+ext;
+  const finalPath=path.join(videoDir,finalName);
+  if(fs.existsSync(finalPath))fs.rmSync(finalPath,{force:true});
+  fs.renameSync(staged,finalPath);
+  try{const parent=path.dirname(staged);if(fs.existsSync(parent)&&fs.readdirSync(parent).length===0)fs.rmdirSync(parent);}catch{}
+  const order=Number(db.prepare("SELECT COALESCE(MAX(sort_order),0) AS n FROM project_visuals WHERE project_id=?").get(projectId).n)+1;
+  const inserted=db.prepare("INSERT INTO project_visuals(project_id,file_path,original_name,sort_order,media_type,start_seconds,duration_seconds,story_candidate_id,transition_type) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(projectId,finalPath,finalName,order,"video",0,0,null,"cut");
+  db.prepare("INSERT INTO project_media_attributions(visual_id,project_id,source_title,source_channel,source_url,license,license_url,start_seconds,end_seconds) VALUES(?,?,?,?,?,'Not reviewed — human copyright QC required','',0,?)")
+    .run(Number(inserted.lastInsertRowid),projectId,item.title,String(chosen.snippet?.channelTitle||""),item.url,candidates[0].duration);
+  emitMomentProgress(projectId,{status:"gameplay_fallback_ready",title:item.title,message:"CS2 gameplay B-roll ကို Timeline ထဲ ထည့်ပြီးပါပြီ။"});
+  return {reused:false,video_id:videoId,duration_seconds:candidates[0].duration};
+}
+
 async function analyzePublicYouTubeVideo(videoUrl, videoMeta) {
   const apiKey=String(process.env.GEMINI_API_KEY||"").trim();
   if(!apiKey)throw new Error("Gemini API key မတွေ့ပါ။");
@@ -801,7 +860,12 @@ async function downloadPublicMomentClip(projectId,item,moment,storyCandidateId,d
   fs.mkdirSync(videoDir,{recursive:true});
   const base="MOMENT-"+item.video_id+"-"+Math.round(start*10)+"-"+Math.round(end*10);
   const existing=db.prepare("SELECT * FROM project_visuals WHERE project_id=?").all(projectId).find(row=>String(row.original_name||"").startsWith(base+".")&&fs.existsSync(row.file_path));
-  if(existing)return {reused:true,visual:existing};
+  if(existing){
+    const actualDuration=await probeMediaDuration(existing.file_path);
+    if(actualDuration===null||actualDuration>=5.5)return {reused:true,visual:existing,actual_duration_seconds:actualDuration};
+    db.prepare("DELETE FROM project_visuals WHERE id=? AND project_id=?").run(existing.id,projectId);
+    try{fs.rmSync(existing.file_path,{force:true});}catch{}
+  }
   for(const orphan of fs.readdirSync(videoDir).filter(name=>name.startsWith(base+"."))){try{fs.rmSync(path.join(videoDir,orphan),{force:true});}catch{}}
   const outputTemplate=path.join(videoDir,base+".%(ext)s");
   const isTwitch=String(item.platform||"")==="Twitch";
@@ -825,6 +889,8 @@ async function downloadPublicMomentClip(projectId,item,moment,storyCandidateId,d
   const downloaded=path.join(videoDir,matches[0]);
   const stat=fs.statSync(downloaded);
   if(!stat.isFile()||stat.size<10000||stat.size>1024*1024*1024)throw new Error("Downloaded clip has an invalid file size.");
+  const actualDuration=await probeMediaDuration(downloaded);
+  if(actualDuration!==null&&actualDuration<5.5){try{fs.rmSync(downloaded,{force:true});}catch{}throw new Error("Downloaded moment is only "+actualDuration.toFixed(1)+" seconds long; rejecting it instead of looping a tiny clip.");}
   const targetExt=path.extname(downloaded).toLowerCase();
   const finalName=base+targetExt;
   const finalPath=path.join(videoDir,finalName);
@@ -1803,11 +1869,21 @@ app.whenReady().then(() => {
         emitMomentProgress(id,{status:"download_unavailable",message:String(error.message||error).slice(0,500)});
       }
     }
+    let gameplayFallback=null,gameplayFallbackError="";
+    try{
+      const downloader=await resolveYtDlp(id);
+      const narrationRow=db.prepare("SELECT audio_path FROM project_scripts WHERE project_id=?").get(id);
+      const requiredDuration=narrationRow?.audio_path&&fs.existsSync(narrationRow.audio_path)?readWavDuration(narrationRow.audio_path):0;
+      gameplayFallback=await ensureGameplayBroll(id,downloader,requiredDuration);
+    }catch(error){
+      gameplayFallbackError=String(error.message||error).slice(0,700);
+      emitMomentProgress(id,{status:"gameplay_fallback_unavailable",message:gameplayFallbackError});
+    }
     const projectStories=db.prepare("SELECT c.*,ps.selection_rank FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id").all(id);
     const projectVisuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
     const analysisErrors=unique.filter(item=>item.analysis_error).slice(0,4).map(item=>({platform:item.platform||"YouTube",title:String(item.title||"").slice(0,100),error:String(item.analysis_error||"").slice(0,500)}));
     const clipErrors=unique.filter(item=>item.clip_download_error).slice(0,4).map(item=>({platform:item.platform||"YouTube",title:String(item.title||"").slice(0,100),error:String(item.clip_download_error||"").slice(0,500)}));
-    return {items:unique,found:unique.length,theme:themeId,theme_label:selectedTheme.label,failed:failed+twitchFailed+redditFailed,categories_searched:(apiKey?selectedCategories.length:0),youtube_configured:Boolean(apiKey),youtube_found:youtubeItems.length,twitch_found:twitchFound,twitch_failed:twitchFailed,reddit_found:redditFound,reddit_failed:redditFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_failed:analysisErrors.length,analysis_errors:analysisErrors,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,clip_errors:clipErrors,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
+    return {items:unique,found:unique.length,theme:themeId,theme_label:selectedTheme.label,failed:failed+twitchFailed+redditFailed,categories_searched:(apiKey?selectedCategories.length:0),youtube_configured:Boolean(apiKey),youtube_found:youtubeItems.length,twitch_found:twitchFound,twitch_failed:twitchFailed,reddit_found:redditFound,reddit_failed:redditFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_failed:analysisErrors.length,analysis_errors:analysisErrors,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,clip_errors:clipErrors,gameplay_fallback:gameplayFallback,gameplay_fallback_error:gameplayFallbackError,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
   });
 
   ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
@@ -2006,7 +2082,7 @@ app.whenReady().then(() => {
       const timelineDuration = segmentDurations.reduce((sum, value) => sum + value, 0);
       if (timelineDuration > duration + 0.05) throw new Error("Timeline is longer than the narration. Reduce custom durations.");
       visuals.forEach((visual, index) => {
-        if ((visual.media_type || "image") === "video") args.push("-stream_loop", "-1", "-i", visual.file_path);
+        if ((visual.media_type || "image") === "video") args.push("-i", visual.file_path);
         else args.push("-loop", "1", "-framerate", "30", "-t", String(segmentDurations[index]), "-i", visual.file_path);
       });
       args.push("-i", scriptRow.audio_path);
@@ -2024,7 +2100,8 @@ app.whenReady().then(() => {
           filters += ",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080," +
             "zoompan=z='min(zoom+0.00035,1.045)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30";
         } else {
-          filters += ",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080";
+          filters += ",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080" +
+            ",tpad=stop_mode=clone:stop_duration=" + sceneDuration.toFixed(6) + ",trim=duration=" + sceneDuration.toFixed(6);
         }
         filters += ",eq=contrast=1.025:saturation=1.04:brightness=0.002,setsar=1,fps=30,format=yuv420p";
         if (currentFadeIn) filters += ",fade=t=in:st=0:d=" + fadeDuration.toFixed(3);
@@ -2082,7 +2159,7 @@ app.whenReady().then(() => {
       if(!shifted.length) throw new Error("No subtitle lines in the selected Short range.");
       fs.writeFileSync(path.join(temp,"short.srt"),shifted.join("\n\n")+"\n","utf8");
       const args=["-hide_banner","-y"];
-      visuals.forEach((v,i)=>{if((v.media_type||"image")==="video")args.push("-stream_loop","-1","-i",v.file_path);else args.push("-loop","1","-framerate","30","-t",String(durations[i]),"-i",v.file_path);});
+      visuals.forEach((v,i)=>{if((v.media_type||"image")==="video")args.push("-i",v.file_path);else args.push("-loop","1","-framerate","30","-t",String(durations[i]),"-i",v.file_path);});
       args.push("-i",script.audio_path);
       const graph=visuals.map((v,i)=>{
         const st=(v.media_type||"image")==="video"?Math.max(0,Number(v.start_seconds||0)):0;
@@ -2090,7 +2167,7 @@ app.whenReady().then(() => {
         if((v.media_type||"image")==="image"){
           chain+=",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,zoompan=z='min(zoom+0.00035,1.04)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30";
         }else{
-          chain+=",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30";
+          chain+=",scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,tpad=stop_mode=clone:stop_duration="+durations[i].toFixed(6)+",trim=duration="+durations[i].toFixed(6)+",fps=30";
         }
         chain+=",eq=contrast=1.025:saturation=1.04:brightness=0.002,setsar=1,fps=30,format=yuv420p[v"+i+"]";
         return chain;
