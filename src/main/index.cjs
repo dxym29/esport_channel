@@ -1916,7 +1916,7 @@ app.whenReady().then(() => {
   ipcMain.handle("projects:survival:produce", async (_event, payload) => {
     const projectId = Number(payload?.projectId);
     const dryRun = payload?.dryRun === true;
-    const clipLimit = dryRun ? Math.max(1, Math.min(3, Number(payload?.clipLimit) || 3)) : 12;
+    const clipLimit = dryRun ? Math.max(3, Math.min(5, Number(payload?.clipLimit) || 5)) : 12;
     const voice = String(payload?.voice || "shoon");
     if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
     if (!["shoon","thazin","ko-banyar","htet-myat"].includes(voice)) throw new Error("Invalid Nara voice.");
@@ -1926,7 +1926,7 @@ app.whenReady().then(() => {
     const ffmpegCheck = await runChildProcess(ffmpeg, ["-hide_banner","-version"], { timeoutMs: 15000 });
     const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND media_type='video' ORDER BY sort_order,id").all(projectId)
       .filter(row => fs.existsSync(row.file_path) && !String(row.original_name || "").startsWith("GAMEPLAY-BROLL-"));
-    const minimumClips = dryRun ? clipLimit : 8;
+    const minimumClips = dryRun ? 3 : 8;
     if (visuals.length < minimumClips) throw new Error("Survival Audit အတွက် real video clip " + minimumClips + " ခု လိုအပ်ပါတယ်။ လက်ရှိ " + visuals.length + " ခုသာ ရှိပါတယ်။ Source Discovery ကို အရင် run ပါ။");
     const selected = visuals.slice(0, Math.min(clipLimit, visuals.length));
     const staging = path.join(app.getPath("userData"), "media", "survival-audit", "project-" + projectId);
@@ -2065,6 +2065,7 @@ app.whenReady().then(() => {
         .run(projectId, clipId, visual.file_path, fingerprint, JSON.stringify(accepted));
       audits.push({ visual, clipId, duration, audit: accepted, cached: false });
     }
+    if (dryRun && audits.length > 3) audits.splice(3);
     if (audits.length < (dryRun ? 3 : 8)) throw new Error((dryRun ? "3-clip dry run" : "8–12 minute long-form") + " အတွက် အတည်ပြုနိုင်တဲ့ Survival case " + (dryRun ? 3 : 8) + " ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ အောင်မြင်ပါတယ်။ Failed clip များကို cache မလုပ်ထားလို့ ပြန်စမ်းနိုင်ပါတယ်။");
     const casePaths = [];
     const caseDurations = [];
