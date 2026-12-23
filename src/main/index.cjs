@@ -1992,7 +1992,7 @@ app.whenReady().then(() => {
   ipcMain.handle("projects:survival:produce", async (_event, payload) => {
     const projectId = Number(payload?.projectId);
     const dryRun = payload?.dryRun === true;
-    const clipLimit = dryRun ? Math.max(3, Math.min(5, Number(payload?.clipLimit) || 5)) : 12;
+    const clipLimit = dryRun ? 15 : 40;
     const voice = String(payload?.voice || "shoon");
     if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
     if (!["shoon","thazin","ko-banyar","htet-myat"].includes(voice)) throw new Error("Invalid Nara voice.");
@@ -2003,6 +2003,7 @@ app.whenReady().then(() => {
     const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND media_type='video' ORDER BY sort_order,id").all(projectId)
       .filter(row => fs.existsSync(row.file_path) && !String(row.original_name || "").startsWith("GAMEPLAY-BROLL-"));
     const minimumClips = dryRun ? 3 : 8;
+    const targetAudits = dryRun ? 3 : 8;
     if (visuals.length < minimumClips) throw new Error("Survival Audit အတွက် real video clip " + minimumClips + " ခု လိုအပ်ပါတယ်။ လက်ရှိ " + visuals.length + " ခုသာ ရှိပါတယ်။ Source Discovery ကို အရင် run ပါ။");
     const selected = visuals.slice(0, Math.min(clipLimit, visuals.length));
     const staging = path.join(app.getPath("userData"), "media", "survival-audit", "project-" + projectId);
@@ -2041,7 +2042,7 @@ app.whenReady().then(() => {
           const parsed = JSON.parse(cached.audit_json || "{}");
           const duration = await probeMediaDuration(visual.file_path);
           const checked = validateSurvivalAudit(parsed, duration);
-          if (checked.valid) { if (sourceUrl) updateSourcePoolByUrl(projectId, sourceUrl, "audited", { last_error: "" }); audits.push({ visual, clipId, duration, audit: checked.audit, cached: true }); cacheHits++; continue; }
+          if (checked.valid) { if (sourceUrl) updateSourcePoolByUrl(projectId, sourceUrl, "audited", { last_error: "" }); audits.push({ visual, clipId, duration, audit: checked.audit, cached: true }); cacheHits++; if (audits.length >= targetAudits) break; continue; }
         } catch {}
       }
       emitMomentProgress(projectId, { status: "survival_audit", index: index + 1, total: selected.length, title: visual.original_name, message: "Gemini Vision keyframe စစ်ဆေးနေသည်…" });
@@ -2144,8 +2145,8 @@ app.whenReady().then(() => {
         .run(projectId, clipId, visual.file_path, fingerprint, JSON.stringify(accepted));
       if (sourceUrl) updateSourcePoolByUrl(projectId, sourceUrl, "audited", { last_error: "" });
       audits.push({ visual, clipId, duration, audit: accepted, cached: false });
+      if (audits.length >= targetAudits) break;
     }
-    if (dryRun && audits.length > 3) audits.splice(3);
     if (audits.length < (dryRun ? 3 : 8)) throw new Error((dryRun ? "3-clip dry run" : "8–12 minute long-form") + " အတွက် အတည်ပြုနိုင်တဲ့ Survival case " + (dryRun ? 3 : 8) + " ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ အောင်မြင်ပါတယ်။ Failed clip များကို cache မလုပ်ထားလို့ ပြန်စမ်းနိုင်ပါတယ်။");
     const casePaths = [];
     const caseDurations = [];
