@@ -69,9 +69,13 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, outp
   if (!fs.existsSync(freezePath) || fs.statSync(freezePath).size < 1000) throw new Error("Could not extract the freeze frame.");
   const preDuration = Math.max(0.1, freezeAt);
   const postDuration = Math.max(0.2, endAt - mistakeAt);
-  const cardDuration = 3.2;
+  const cardMinimum = 3.2;
+  const wavHeader = fs.readFileSync(narrationPath).subarray(0, 44);
+  const byteRate = wavHeader.length >= 32 ? wavHeader.readUInt32LE(28) : 0;
+  const dataBytes = wavHeader.length >= 44 ? wavHeader.readUInt32LE(40) : 0;
+  const audioDuration = byteRate > 0 ? dataBytes / byteRate : 0;
+  const cardDuration = Math.max(cardMinimum, audioDuration - preDuration - hold - postDuration / slow);
   const videoDuration = preDuration + hold + postDuration / slow + cardDuration;
-  const narrationProbe = await run(ffmpeg, ["-hide_banner", "-i", narrationPath], 30000).catch(() => null);
   const args = [
     "-hide_banner", "-y", "-i", clipPath,
     "-loop", "1", "-framerate", String(Number(preset.fps) || 30), "-t", String(hold), "-i", freezePath,
@@ -86,8 +90,8 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, outp
     "[0:v]trim=start=" + mistakeAt.toFixed(3) + ":end=" + endAt.toFixed(3) + ",setpts=(PTS-STARTPTS)/" + slow + "," + base + "[post];" +
     "[2:v]drawtext=font='Arial':text='" + quoteDrawtext(punishment) + "':fontcolor=white:fontsize=48:x=(w-text_w)/2:y=h*0.38," +
       "drawtext=font='Arial':text='" + quoteDrawtext(verdict) + "':fontcolor=yellow:fontsize=64:x=(w-text_w)/2:y=h*0.52[card];" +
-    "[pre][hold][post][card]concat=n=4:v=1:a=0,format=yuv420p[v];" +
-    "[3:a]aresample=48000,volume=1.0,apad[a]",
+    "[pre][hold][post][card]concat=n=4:v=1:a=0,format=yuv420p,tpad=stop_mode=clone:stop_duration=0.5,trim=duration=" + videoDuration.toFixed(3) + "[v];" +
+    "[3:a]aresample=48000,volume=1.0,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]",
     "-map", "[v]", "-map", "[a]", "-t", String(Math.max(videoDuration, 1)),
     "-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
     "-threads", String(Math.max(1, Math.min(4, Number(preset.threads) || 4))),
