@@ -135,17 +135,16 @@ async function concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath
   const args = ["-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", listPath];
   const hasChapters = Boolean(chapterMetadataPath && fs.existsSync(chapterMetadataPath));
   if (hasChapters) args.push("-f", "ffmetadata", "-i", chapterMetadataPath);
-  if (subtitlePath) {
-    if (!fs.existsSync(subtitlePath)) throw new Error("Survival subtitle file is missing before FFmpeg: " + path.resolve(subtitlePath));
-    if (fs.statSync(subtitlePath).size === 0) throw new Error("Survival subtitle file is empty: " + path.resolve(subtitlePath));
-    // FFmpeg's subtitles filter parses Windows drive-letter colons separately.
-    // Use a normalized absolute path with the drive colon escaped for the filter parser.
-    const subtitleName = path.resolve(subtitlePath).replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1\\:").replace(/'/g, "\\'");
-    args.push("-vf", "subtitles=filename='" + subtitleName + "':charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=1,MarginV=" + (Number(preset.subtitle_margin_v) || 58) + "'");
-  }
-  args.push("-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
+  const hasSubtitles = Boolean(subtitlePath && fs.existsSync(subtitlePath) && fs.statSync(subtitlePath).size > 0);
+  if (subtitlePath && !hasSubtitles) throw new Error("Survival subtitle file is missing or empty before FFmpeg: " + path.resolve(subtitlePath));
+  // Add SRT as a normal FFmpeg input instead of using libass' Windows-sensitive
+  // subtitles filter. MP4 stores it as a selectable mov_text subtitle track.
+  if (hasSubtitles) args.push("-i", path.resolve(subtitlePath));
+  args.push("-map", "0:v:0", "-map", "0:a?", ...(hasSubtitles ? ["-map", hasChapters ? "2:0" : "1:0"] : []),
+    "-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
     "-threads", String(Math.max(1, Math.min(4, Number(preset.threads) || 4))), "-pix_fmt", "yuv420p",
-    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", ...(hasChapters ? ["-map_metadata", "1", "-map_chapters", "1"] : ["-map_metadata", "-1"]), outputPath);
+    "-c:a", "aac", "-b:a", "192k", ...(hasSubtitles ? ["-c:s", "mov_text"] : []),
+    "-movflags", "+faststart", ...(hasChapters ? ["-map_metadata", "1", "-map_chapters", "1"] : ["-map_metadata", "-1"]), outputPath);
   await run(ffmpeg, args, 4 * 60 * 60 * 1000);
   if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("Long-form survival assembly did not produce a valid MP4.");
   return outputPath;
