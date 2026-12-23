@@ -50,7 +50,7 @@ function videoBaseFilter(preset) {
   return filters;
 }
 
-async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, outputPath, workDir, preset = {} }) {
+async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audioDurationSeconds = 0, outputPath, workDir, preset = {} }) {
   if (!fs.existsSync(clipPath) || !fs.existsSync(narrationPath)) throw new Error("Case media or narration file is missing.");
   fs.mkdirSync(workDir, { recursive: true });
   const freezePath = path.join(workDir, "freeze.png");
@@ -70,10 +70,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, outp
   const preDuration = Math.max(0.1, freezeAt);
   const postDuration = Math.max(0.2, endAt - mistakeAt);
   const cardMinimum = 3.2;
-  const wavHeader = fs.readFileSync(narrationPath).subarray(0, 44);
-  const byteRate = wavHeader.length >= 32 ? wavHeader.readUInt32LE(28) : 0;
-  const dataBytes = wavHeader.length >= 44 ? wavHeader.readUInt32LE(40) : 0;
-  const audioDuration = byteRate > 0 ? dataBytes / byteRate : 0;
+  const audioDuration = Math.max(0, Number(audioDurationSeconds) || 0);
   const cardDuration = Math.max(cardMinimum, audioDuration - preDuration - hold - postDuration / slow);
   const videoDuration = preDuration + hold + postDuration / slow + cardDuration;
   const args = [
