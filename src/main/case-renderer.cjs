@@ -101,18 +101,20 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
   return { outputPath, estimatedVideoSeconds: videoDuration };
 }
 
-async function concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath, preset = {} }) {
+async function concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath, chapterMetadataPath, preset = {} }) {
   if (!Array.isArray(casePaths) || !casePaths.length) throw new Error("No completed survival cases to assemble.");
   const listPath = path.join(path.dirname(outputPath), "cases.concat.txt");
   fs.writeFileSync(listPath, casePaths.map(file => "file '" + path.resolve(file).replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
   const args = ["-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", listPath];
+  const hasChapters = Boolean(chapterMetadataPath && fs.existsSync(chapterMetadataPath));
+  if (hasChapters) args.push("-f", "ffmetadata", "-i", chapterMetadataPath);
   if (subtitlePath && fs.existsSync(subtitlePath)) {
     const escaped = path.resolve(subtitlePath).replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1\\:").replace(/'/g, "\\'");
     args.push("-vf", "subtitles=filename='" + escaped + "':charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=1,MarginV=" + (Number(preset.subtitle_margin_v) || 58) + "'");
   }
   args.push("-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
     "-threads", String(Math.max(1, Math.min(4, Number(preset.threads) || 4))), "-pix_fmt", "yuv420p",
-    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-map_metadata", "-1", outputPath);
+    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", ...(hasChapters ? ["-map_metadata", "1", "-map_chapters", "1"] : ["-map_metadata", "-1"]), outputPath);
   await run(ffmpeg, args, 4 * 60 * 60 * 1000);
   if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("Long-form survival assembly did not produce a valid MP4.");
   return outputPath;
