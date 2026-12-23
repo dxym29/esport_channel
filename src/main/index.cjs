@@ -576,7 +576,8 @@ async function analyzePublicYouTubeVideo(videoUrl, videoMeta) {
   const apiKey=String(process.env.GEMINI_API_KEY||"").trim();
   if(!apiKey)throw new Error("Gemini API key မတွေ့ပါ။");
   const primary=String(process.env.GEMINI_MODEL||"gemini-3.8-flash").trim();
-  const models=[...new Set([primary,"gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite"])].filter(Boolean);
+  const configuredFallbacks=String(process.env.GEMINI_FALLBACK_MODELS||"").split(",").map(value=>value.trim()).filter(Boolean);
+  const models=[...new Set([primary,...configuredFallbacks,"gemini-3.8-flash","gemini-3.6-flash","gemini-3.1-flash-lite","gemini-3.5-flash-lite"])].filter(Boolean);
   const prompt=[
     "Analyze the actual public Counter-Strike 2 video, not just its title or description.",
     "Find up to 5 distinct, genuinely visible or audible moments suitable for a Myanmar CS2 recap: clutch, ace, multi-kill, comeback, decisive round, funny/WTF, fail/whiff, or player reaction/interview.",
