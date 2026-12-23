@@ -2276,7 +2276,7 @@ app.whenReady().then(() => {
       chapterCursorMs = chapterEndMs;
     }
     const chapterMetadataPath = path.join(staging, "survival-chapters.ffmeta");
-    fs.writeFileSync(chapterMetadataPath, chapterLines.join("\\n") + "\\n", "utf8");
+    fs.writeFileSync(chapterMetadataPath, chapterLines.join("\n") + "\n", "utf8");
     await concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath, chapterMetadataPath, preset });
     const renderedDurationSeconds = await probeMediaDuration(outputPath);
     if (!renderedDurationSeconds || Math.abs(renderedDurationSeconds - expectedVideoDurationSeconds) > 2) throw new Error("Final MP4 duration verification failed. Expected about " + Math.round(expectedVideoDurationSeconds) + " seconds; ffprobe read " + Math.round(Number(renderedDurationSeconds) || 0) + " seconds.");
