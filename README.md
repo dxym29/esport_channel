@@ -18,7 +18,7 @@ npm run start
 
 `npm run start` launches the Vite development server and opens the Electron desktop window. This repository currently targets development mode only; there is intentionally no EXE packaging or distribution script.
 
-## Gemini recap script setup
+## Theme-first video recap workflow\n\nChoose one daily theme in the project workspace (Pro Player Moments, Public Match WTF, Tournament Recap, Clutch/Ace, or Community Mix). Discovery searches within that theme, selects one title-matched public video, downloads the full source locally (up to 15 minutes / 350 MB), uploads it to Gemini Files API for visual and audio analysis, and only attaches a recap story when Gemini confirms the video is CS2, fits the theme, and returns usable moments. If YouTube has no candidate, Twitch is used as a fallback candidate. The downloaded analysis copy is deleted after analysis; selected moment segments are separately downloaded for the editing timeline. A metadata-only title match is never promoted into the recap story. Human review remains required before publishing.\n\n## Gemini recap script setup
 
 1. Copy `.env.example` to a new file named `.env` in the repository root.
 2. Open `.env` and paste your Google AI Studio API key into `GEMINI_API_KEY`.
