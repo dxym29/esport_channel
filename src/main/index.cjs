@@ -647,7 +647,7 @@ async function analyzeDownloadedPublicVideo(projectId,item,downloader) {
     const models=[...new Set([primary,...fallbacks,"gemini-3.8-flash","gemini-3.6-flash","gemini-3.1-flash-lite","gemini-3.5-flash-lite"])].filter(Boolean);
     const prompt=[
       "You are producing a Counter-Strike 2 recap from the actual downloaded video file. Watch the video itself, including its audio. Do not infer events from title, channel, tags, or description.",
-      "Selected editorial theme: "+String(item.content_type||item.story_title||"CS2 moments")+". The video was chosen because its title/search context matched this theme. Verify the actual content independently.",
+      "Selected editorial theme: "+String(item.selected_theme||item.content_type||"CS2 moments")+". The video was chosen because its title/search context matched this theme. Verify the actual content independently.",
       "Return only JSON: {\"is_cs2\":true,\"theme_match\":true,\"video_summary\":\"...\",\"recap_title\":\"...\",\"recap_script_en\":\"...\",\"moments\":[{\"start_seconds\":0,\"end_seconds\":0,\"category\":\"...\",\"headline_en\":\"...\",\"description_en\":\"...\",\"players\":[],\"confidence\":\"high|medium|low\",\"evidence\":\"directly visible or audible evidence\"}]}",
       "If the video is not actually CS2 or does not fit the selected theme, set is_cs2/theme_match false and moments empty. Do not force a match.",
       "Use timestamps from this exact downloaded file, maximum five moments, useful ranges 6–45 seconds. Never invent names, scores, maps, quotes, or outcomes. Distinguish observable facts from claims.",
@@ -1639,6 +1639,7 @@ app.whenReady().then(() => {
       results.push(...reddit.items);redditFound=reddit.items.length;redditFailed=Number(reddit.failed||0);
     }catch(error){redditFailed++;console.warn("Reddit CS2 discovery failed:",error.message);}
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()].sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
+    for(const item of unique)item.selected_theme=selectedTheme.label;
     const youtubeItems=unique.filter(item=>!item.platform||item.platform==="YouTube");
     if(youtubeItems.length&&apiKey){
       try{
@@ -1677,14 +1678,15 @@ app.whenReady().then(() => {
     const readAnalysis=db.prepare("SELECT analysis_json FROM moment_video_analyses WHERE video_id=? AND status='completed'");
     const saveAnalysis=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,duration_seconds,analyzed_at,updated_at) VALUES(?,?,?,'completed',?,'',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET video_url=excluded.video_url,model=excluded.model,status='completed',analysis_json=excluded.analysis_json,error='',duration_seconds=excluded.duration_seconds,analyzed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP");
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
-    const analysisCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube").slice(0,1);
+    const preferredVideoCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube");
+    const analysisCandidates=(preferredVideoCandidates.length?preferredVideoCandidates:unique.filter(item=>item.platform==="Twitch")).slice(0,1);
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
       const item=analysisCandidates[index];
-      let analysis=item.platform&&item.platform!=="YouTube"&&item.analysis?item.analysis:null;
+      let analysis=null;
       const cachedAnalysis=readAnalysis.get(item.video_id);
       if(!analysis&&cachedAnalysis){try{analysis=JSON.parse(cachedAnalysis.analysis_json||"{}");analysisCacheHits++;}catch{}}
-      if(!analysis&&(!item.platform||item.platform==="YouTube")){
+      if(!analysis){
         const durationSeconds=Math.max(0,Number(item.duration_seconds||0));
         if(durationSeconds>0&&dailyVideoSeconds+durationSeconds>8*60*60){
           item.analysis_error="Gemini YouTube video-analysis daily 8-hour allowance reached; metadata retained for a later run.";
@@ -1702,7 +1704,7 @@ app.whenReady().then(() => {
             saveAnalysisError.run(item.video_id,item.url,item.analysis_error);
           }
         }
-      }else if(!item.platform||item.platform==="YouTube"){
+      }else if(analysis){
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"cached",message:"ယခင် Gemini video analysis ကို ပြန်သုံးနေသည်။"});
       }else{
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_match",message:item.platform+" title/caption metadata ကိုက်ညီမှုဖြင့် ရွေးထားသည်။ Visual QC လိုအပ်သည်။"});
@@ -1710,7 +1712,7 @@ app.whenReady().then(() => {
       if(analysis){
         item.analysis=analysis;
         momentsDetected+=Array.isArray(analysis.moments)?analysis.moments.length:0;
-        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:item.platform&&item.platform!=="YouTube"?"metadata_match":"completed",moments:Array.isArray(analysis.moments)?analysis.moments.length:0,message:item.platform&&item.platform!=="YouTube"?"Metadata/title match ရရှိသည်။ Visual event ကို လူကိုယ်တိုင်စစ်ရန်လိုသည်။":"Gemini video analysis ပြီးပါပြီ။"});
+        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"completed",moments:Array.isArray(analysis.moments)?analysis.moments.length:0,message:item.platform&&item.platform!=="YouTube"?"Metadata/title match ရရှိသည်။ Visual event ကို လူကိုယ်တိုင်စစ်ရန်လိုသည်။":"Gemini video analysis ပြီးပါပြီ။"});
       }else{
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_only",message:"ဒီ Video ကို Gemini နဲ့ဖတ်မရသေးပါ။ Metadata ကိုပဲ ထိန်းသိမ်းထားသည်။"});
       }
@@ -1742,13 +1744,13 @@ app.whenReady().then(() => {
       const description=[metadataDescription,analysisDescription].filter(Boolean).join("\n\n");
       let candidate=findCandidate.get(item.url);
       if(!candidate){const inserted=insertCandidate.run(item.url,item.title||"CS2 Moment",description,item.published_at||"");candidate={id:Number(inserted.lastInsertRowid)};}
-      const analysisStatus=item.platform&&item.platform!=="YouTube"?"metadata_match":item.analysis?"video_analyzed":"metadata_only";
+      const analysisStatus=item.analysis?.processing==="downloaded-file"?"video_analyzed":"metadata_only";
       const researchSummary=item.platform&&item.platform!=="YouTube"?item.platform+" clip selected by CS2 community/title metadata only; the actual visual event has not been verified.":item.analysis?"Gemini analyzed the public video and extracted "+Number(item.analysis.moments?.length||0)+" timestamped moment(s); AI timestamps require review.":"Video title/description metadata only; inspect the source video before asserting the exact gameplay event.";
       updateCandidate.run(item.title||"CS2 Moment",description,item.published_at||"",item.moment_kind||"Gameplay Moment",category?.key==="moment_clutch"||category?.key==="moment_bestplay"?3:2,3,JSON.stringify([item.content_type,item.channel_title]),analysisStatus,researchSummary,candidate.id);
-      insertSourceItem.run(itemSource.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,item.platform&&item.platform!=="YouTube"?item.platform+" clip metadata matched; visual event not independently analyzed.":item.analysis?"YouTube video analyzed by Gemini "+item.analysis.model+"; AI timestamps require review.":"YouTube video metadata only; video frames and transcript have not been analyzed.");
+      insertSourceItem.run(itemSource.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,item.analysis?.processing==="downloaded-file"?"Full source video downloaded locally and analyzed by Gemini "+item.analysis.model+"; AI details require review.":"Metadata-only candidate; not used as a recap story.");
       const sourceItem=findSourceItem.get(itemSource.id,item.url);
       linkSource.run(candidate.id,itemSource.id,sourceItem?.id||null,itemSource.name,item.url);
-      if((!item.analysis||Array.isArray(item.analysis.moments)&&item.analysis.moments.length>0)&&existingMomentCount<4&&!findProjectItem.get(id,candidate.id)){
+      if(item.analysis?.processing==="downloaded-file"&&item.analysis.is_cs2===true&&item.analysis.theme_match===true&&Array.isArray(item.analysis.moments)&&item.analysis.moments.length>0&&existingMomentCount<4&&!findProjectItem.get(id,candidate.id)){
         rank++;db.prepare("INSERT INTO project_story_items(project_id,story_candidate_id,selection_rank) VALUES(?,?,?)").run(id,candidate.id,rank);
         existingMomentCount++;addedToProject++;
       }
