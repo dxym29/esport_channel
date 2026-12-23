@@ -309,6 +309,7 @@ export default function App() {
       setVideoSourceMessage("Auto-harvest ပြီးပါပြီ · YouTube " + Number(discovery.youtube_found || 0) + " · Twitch " + Number(discovery.twitch_found || 0) + " · Reddit " + Number(discovery.reddit_found || 0) + " · Queue " + Number(discovery.source_pool?.queued || 0) + " queued / " + Number(discovery.source_pool?.audited || 0) + " audited / " + Number(discovery.source_pool?.rejected || 0) + " rejected / " + Number(discovery.source_pool?.used || 0) + " used · Downloaded " + Number(discovery.clips_downloaded || 0) + " · Reused " + Number(discovery.clips_reused || 0));
       setAutoProduceMessage("Gemini Vision က clip တစ်ခုချင်းစီရဲ့ timestamp / survival evidence / punishment ကို စစ်နေသည်…");
       const result = await window.studio.produceSurvivalAudit({projectId:selectedProject.id,dryRun,clipLimit:dryRun ? 5 : 12,voice:narrationVoice,presetId:survivalPreset});
+      if(result.source_pool) setVideoSourceMessage("Source pool · " + Number(result.source_pool.queued||0) + " queued / " + Number(result.source_pool.audited||0) + " audited / " + Number(result.source_pool.rejected||0) + " rejected / " + Number(result.source_pool.used||0) + " used");
       setProjectScript(result.script_text || "");
       setNarrationPath(result.audio_path || "");
       setSubtitleSrt(result.subtitle_srt || "");
