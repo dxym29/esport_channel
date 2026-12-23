@@ -343,13 +343,14 @@ export default function App() {
         if(discovery.project_stories)setProjectStories(discovery.project_stories);
         if(discovery.project_visuals)setProjectVisuals(discovery.project_visuals);
         setVideoSourceMessage("YouTube "+Number(discovery.youtube_found||0)+" · Twitch "+Number(discovery.twitch_found||0)+" · Reddit "+Number(discovery.reddit_found||0)+" · "+Number(discovery.found||0)+" candidates · Gemini analyzed "+Number(discovery.analyzed_videos||0)+" · failed "+Number(discovery.analysis_failed||0)+" · "+Number(discovery.moments_detected||0)+" moments · Download "+Number(discovery.clips_downloaded||0)+" clips"+(discovery.clips_reused?" · "+discovery.clips_reused+" reused":"")+(discovery.clip_download_failed?" · "+discovery.clip_download_failed+" download failed":"")+(discovery.analysis_errors?.length?" · Gemini: "+discovery.analysis_errors[0].error:"")+(discovery.clip_errors?.length?" · Download: "+discovery.clip_errors[0].error:"")+(discovery.youtube_configured?"":" · YOUTUBE_API_KEY မတွေ့ပါ")+(discovery.twitch_failed?" · Twitch search failed "+discovery.twitch_failed:"")+(discovery.reddit_failed?" · Reddit search failed "+discovery.reddit_failed:""));
-        const realVideoCount=(discovery.project_visuals||[]).filter(visual=>visual.media_type==="video").length;
-        if(!realVideoCount){
-          const detail=discovery.clip_errors?.[0]?.error || (discovery.analysis_errors?.[0]?.error ? "Gemini: "+discovery.analysis_errors[0].error : "ရှာတွေ့ထားတဲ့ candidate တွေထဲက download လုပ်နိုင်တဲ့ timestamp ပါတဲ့ video moment မရှိသေးပါ။");
-          throw new Error("တကယ့် video clip တစ်ခုမှ မရသေးလို့ Auto Produce ကို ဆက်မလုပ်ပါ။ "+detail);
-        }
       }catch(discoveryError){
-        setVideoSourceMessage("Moment search မရရှိသေးပါ — "+(discoveryError.message||"Video discovery unavailable")+" · ရှိပြီးသား သတင်းများနဲ့ ဆက်ထုတ်လုပ်မယ်။");
+        setVideoSourceMessage("Moment search မရရှိသေးပါ — "+(discoveryError.message||"Video discovery unavailable"));
+      }
+      const currentVisuals=await window.studio.listProjectVisuals(selectedProject.id);
+      setProjectVisuals(currentVisuals||[]);
+      const realVideoCount=(currentVisuals||[]).filter(visual=>visual.media_type==="video").length;
+      if(!realVideoCount){
+        throw new Error("တကယ့် video clip တစ်ခုမှ မရသေးလို့ Auto Produce ကို ဆက်မလုပ်ပါ။ PNG/အတု still image နဲ့ အစားမထိုးပါ။ Find CS2 moments မှာပြတဲ့ Gemini သို့မဟုတ် Download error ကို စစ်ပါ။");
       }
       const refreshedStories=await window.studio.listProjectStories(selectedProject.id);
       setProjectStories(refreshedStories||[]);
