@@ -1444,8 +1444,10 @@ app.whenReady().then(() => {
     const id = Number(projectId);
     if (!Number.isSafeInteger(id) || id < 1 || !db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
     return db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
-  });  ipcMain.handle("projects:video-sources:search", async (_event, projectId) => {
-    const id=Number(projectId);
+  });  ipcMain.handle("projects:video-sources:search", async (_event, request) => {
+    const options=request&&typeof request==="object"?request:{projectId:request};
+    const id=Number(options.projectId);
+    const themeId=String(options.theme||"player_moments");
     if(!Number.isSafeInteger(id)||id<1||!db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
     const generatedCards=db.prepare("SELECT id,file_path FROM project_visuals WHERE project_id=? AND original_name LIKE 'AUTO-CARD-%'").all(id);
     for(const card of generatedCards){try{if(fs.existsSync(card.file_path))fs.unlinkSync(card.file_path);}catch(error){console.warn("Could not remove obsolete generated PNG card:",error.message);}}
@@ -1461,11 +1463,20 @@ app.whenReady().then(() => {
       {key:"moment_reactions",label:"Player Reactions & Interviews",kind:"Player Moment",query:"CS2 Counter Strike 2 pro player reaction interview emotional moments"},
       {key:"moment_highlights",label:"Tournament Highlights",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 tournament best moments highlights official"}
     ];
+    const themeDefinitions={
+      player_moments:{label:"Celebrity / Pro Player Moments",categories:["moment_reactions","moment_bestplay","moment_clutch"]},
+      public_wtf:{label:"Public Match WTF Moments",categories:["moment_wtf","moment_fails"]},
+      tournaments:{label:"Tournament Recap",categories:["moment_highlights","moment_comeback","moment_bestplay","moment_clutch"]},
+      clutch_ace:{label:"Clutch / Ace Highlights",categories:["moment_clutch","moment_bestplay"]},
+      community_mix:{label:"Community Moments Mix",categories:["moment_wtf","moment_fails","moment_bestplay","moment_comeback"]}
+    };
+    const selectedTheme=themeDefinitions[themeId]||themeDefinitions.player_moments;
+    const selectedCategories=categories.filter(category=>selectedTheme.categories.includes(category.key));
     const cached=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=? AND datetime(fetched_at)>datetime('now','-12 hours')");
     const saveCache=db.prepare(`INSERT INTO project_video_discovery_cache(project_id,category_key,query_text,items_json,fetched_at)
       VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,category_key) DO UPDATE SET query_text=excluded.query_text,items_json=excluded.items_json,fetched_at=CURRENT_TIMESTAMP`);
     const results=[];let failed=0,cacheHits=0;
-    for(const category of (apiKey?categories:[])){
+    for(const category of (apiKey?selectedCategories:[])){
       const saved=cached.get(id,category.key+"-public-v2");
       if(saved){try{const items=JSON.parse(saved.items_json||"[]");if(Array.isArray(items)){results.push(...items);cacheHits++;continue;}}catch{}}
       const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
@@ -1673,7 +1684,7 @@ app.whenReady().then(() => {
     const projectVisuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
     const analysisErrors=unique.filter(item=>item.analysis_error).slice(0,4).map(item=>({platform:item.platform||"YouTube",title:String(item.title||"").slice(0,100),error:String(item.analysis_error||"").slice(0,500)}));
     const clipErrors=unique.filter(item=>item.clip_download_error).slice(0,4).map(item=>({platform:item.platform||"YouTube",title:String(item.title||"").slice(0,100),error:String(item.clip_download_error||"").slice(0,500)}));
-    return {items:unique,found:unique.length,failed:failed+twitchFailed+redditFailed,categories_searched:(apiKey?categories.length:0),youtube_configured:Boolean(apiKey),youtube_found:youtubeItems.length,twitch_found:twitchFound,twitch_failed:twitchFailed,reddit_found:redditFound,reddit_failed:redditFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_failed:analysisErrors.length,analysis_errors:analysisErrors,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,clip_errors:clipErrors,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
+    return {items:unique,found:unique.length,theme:themeId,theme_label:selectedTheme.label,failed:failed+twitchFailed+redditFailed,categories_searched:(apiKey?selectedCategories.length:0),youtube_configured:Boolean(apiKey),youtube_found:youtubeItems.length,twitch_found:twitchFound,twitch_failed:twitchFailed,reddit_found:redditFound,reddit_failed:redditFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_failed:analysisErrors.length,analysis_errors:analysisErrors,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,clip_errors:clipErrors,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
   });
 
   ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
