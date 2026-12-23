@@ -2029,6 +2029,8 @@ app.whenReady().then(() => {
     let cacheHits = 0;
     for (let index = 0; index < selected.length; index++) {
       const visual = selected[index];
+      const sourceAttribution = db.prepare("SELECT source_url FROM project_media_attributions WHERE visual_id=? AND project_id=?").get(visual.id, projectId);
+      const sourceUrl = String(sourceAttribution?.source_url || "");
       const stat = fs.statSync(visual.file_path);
       const clipLabel = String(visual.original_name || path.basename(visual.file_path)).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 65);
       const clipId = clipLabel + "-" + crypto.createHash("sha256").update(visual.file_path).digest("hex").slice(0, 12);
@@ -2039,7 +2041,7 @@ app.whenReady().then(() => {
           const parsed = JSON.parse(cached.audit_json || "{}");
           const duration = await probeMediaDuration(visual.file_path);
           const checked = validateSurvivalAudit(parsed, duration);
-          if (checked.valid) { audits.push({ visual, clipId, duration, audit: checked.audit, cached: true }); cacheHits++; continue; }
+          if (checked.valid) { if (sourceUrl) updateSourcePoolByUrl(projectId, sourceUrl, "audited", { last_error: "" }); audits.push({ visual, clipId, duration, audit: checked.audit, cached: true }); cacheHits++; continue; }
         } catch {}
       }
       emitMomentProgress(projectId, { status: "survival_audit", index: index + 1, total: selected.length, title: visual.original_name, message: "Gemini Vision keyframe စစ်ဆေးနေသည်…" });
@@ -2134,11 +2136,13 @@ app.whenReady().then(() => {
         const message = "Gemini Vision audit failed for " + visual.original_name + ": " + failures.join(" | ").slice(0, 1000);
         db.prepare("INSERT INTO survival_clip_audits(project_id,clip_id,source_path,source_fingerprint,status,audit_json,error,updated_at) VALUES(?,?,?,?, 'failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,clip_id) DO UPDATE SET source_path=excluded.source_path,source_fingerprint=excluded.source_fingerprint,status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP")
           .run(projectId, clipId, visual.file_path, fingerprint, message);
+        if (sourceUrl && failures.some(reason => /Invalid Survival Audit JSON|is_cs2 must|mistake_visible must|mistake must|timestamp|verdict_tag|punishment_score/i.test(reason))) updateSourcePoolByUrl(projectId, sourceUrl, "rejected", { last_error: message.slice(0, 500) });
         emitMomentProgress(projectId, { status: "survival_audit_skipped", index: index + 1, total: selected.length, title: visual.original_name, message: "Clip မှာ အတည်ပြုနိုင်တဲ့ case မတွေ့လို့ ကျော်လိုက်သည်။" });
         continue;
       }
       db.prepare("INSERT INTO survival_clip_audits(project_id,clip_id,source_path,source_fingerprint,status,audit_json,error,updated_at) VALUES(?,?,?,?, 'complete',?,'',CURRENT_TIMESTAMP) ON CONFLICT(project_id,clip_id) DO UPDATE SET source_path=excluded.source_path,source_fingerprint=excluded.source_fingerprint,status='complete',audit_json=excluded.audit_json,error='',updated_at=CURRENT_TIMESTAMP")
         .run(projectId, clipId, visual.file_path, fingerprint, JSON.stringify(accepted));
+      if (sourceUrl) updateSourcePoolByUrl(projectId, sourceUrl, "audited", { last_error: "" });
       audits.push({ visual, clipId, duration, audit: accepted, cached: false });
     }
     if (dryRun && audits.length > 3) audits.splice(3);
@@ -2234,6 +2238,7 @@ app.whenReady().then(() => {
     await concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath, chapterMetadataPath, preset });
     const renderedDurationSeconds = await probeMediaDuration(outputPath);
     if (!renderedDurationSeconds || Math.abs(renderedDurationSeconds - expectedVideoDurationSeconds) > 2) throw new Error("Final MP4 duration verification failed. Expected about " + Math.round(expectedVideoDurationSeconds) + " seconds; ffprobe read " + Math.round(Number(renderedDurationSeconds) || 0) + " seconds.");
+    for (const item of audits) { const attribution = db.prepare("SELECT source_url FROM project_media_attributions WHERE visual_id=? AND project_id=?").get(item.visual.id, projectId); if (attribution?.source_url) updateSourcePoolByUrl(projectId, attribution.source_url, "used", { last_error: "" }); }
     const longAudio = path.join(exportDir, safeName + "-survival-narration.wav");
     const longAudioList = path.join(staging, "long-audio.concat.txt");
     fs.writeFileSync(longAudioList, caseAudioPaths.map(file => "file '" + path.resolve(file).replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
