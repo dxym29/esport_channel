@@ -1626,7 +1626,7 @@ app.whenReady().then(() => {
     const readAnalysis=db.prepare("SELECT analysis_json FROM moment_video_analyses WHERE video_id=? AND status='completed'");
     const saveAnalysis=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,duration_seconds,analyzed_at,updated_at) VALUES(?,?,?,'completed',?,'',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET video_url=excluded.video_url,model=excluded.model,status='completed',analysis_json=excluded.analysis_json,error='',duration_seconds=excluded.duration_seconds,analyzed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP");
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
-    const analysisCandidates=unique.slice(0,4);
+    const analysisCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube").slice(0,4);
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
       const item=analysisCandidates[index];
@@ -1663,6 +1663,7 @@ app.whenReady().then(() => {
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_only",message:"ဒီ Video ကို Gemini နဲ့ဖတ်မရသေးပါ။ Metadata ကိုပဲ ထိန်းသိမ်းထားသည်။"});
       }
     }
+    momentsDetected=unique.reduce((total,item)=>total+(Array.isArray(item.analysis?.moments)?item.analysis.moments.length:0),0);
     const sourceName="YouTube CS2 Moment Discovery";
     const getDiscoverySource=(platform)=>{
       const name=platform==="Twitch"?"Twitch CS2 Public Clips":platform==="Reddit"?"Reddit CS2 Community Clips":sourceName;
