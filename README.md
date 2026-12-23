@@ -177,6 +177,48 @@ Current discovery is not literally an index of every video on the internet: API 
 - YouTube metadata draft editor for title, description, tags, and Private/Unlisted visibility, saved locally per project; Google OAuth and resumable Long Recap upload are implemented
 - Dashboard shell for the planned analysis, narration, rendering, and review workflow
 
+## Survival & Punishment Audit pipeline
+
+The default production direction is now **CS2 Survival & Punishment Audit**. It is integrated into the existing Electron/Node application; start it with `npm run start` as before. The existing news recap path remains available as a legacy workflow and existing project data is preserved.
+
+### Source discovery
+
+Choose the Survival & Punishment Audit theme in the project workspace and run **Produce Survival Audit**. The existing source ingest is reused and retargeted toward risky peeks, overpeeks, failed clutches, poor positioning, costly utility timing, and round-swinging decisions. Discovery uses:
+- YouTube Data API public video search and the existing yt-dlp/FFmpeg download path.
+- Twitch Helix public CS2 clips when `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` are configured.
+- Public Reddit CS2 video posts where the public JSON endpoint is accessible.
+
+Search results are candidates, not proof. Every downloaded clip is inspected again by Gemini Vision using a six-frame timestamped contact sheet. Metadata-only Twitch/Reddit matching is not treated as visual verification. Clips that cannot be inspected or fail strict validation stop the pipeline rather than being replaced by generated stills.
+
+### Case audit and production
+
+Each case is keyed by its clip ID and source-file fingerprint. Completed Gemini audits and Nara WAV segments are cached locally; unchanged clips/segments are skipped on reruns. The audit JSON validates timestamp ordering, clip duration, survival percentages (0–100 or `null`), punishment score (0–100), and verdict tags. Illegible HUD/HP/economy values must remain unknown; the model is explicitly told not to guess.
+
+Each case contains:
+1. Gameplay lead-in and a freeze frame before the mistake.
+2. Survival meter (or UNKNOWN when the HUD does not support a reliable value).
+3. Mistake and immediate outcome, with optional slow motion.
+4. Punishment Score and verdict card.
+5. Three Burmese narration segments (`hook`, `freeze_analysis`, `punishment`) synthesized by the existing local Hugging Face Nara Mini Python bridge.
+
+The editable root `glossary.json` locks common CS2 terms and player-name spellings before TTS. `config/survival-render-presets.json` controls CPU render settings, crop and masks. The default `clean_gameplay` preset preserves the complete HUD. The optional sponsor-strip preset must be checked against the HUD before use. Rendering remains CPU-first (maximum four threads by default), H.264/AAC, with Myanmar subtitles in safe margins.
+
+A full episode requires at least eight usable cases and narration between 8 and 12 minutes. If sources or narration do not meet that target, the full render is stopped instead of padding with fake footage or pretending the duration is valid.
+
+### First verification: 3-clip dry run
+
+1. Pull the latest repository changes and install dependencies if needed:
+   ```cmd
+   git pull
+   npm install
+   npm run start
+   ```
+2. Open an existing project (or create one), select **Survival & Punishment Audit**, keep **Clean gameplay · keep HUD**, and choose the Nara voice.
+3. Click **3-clip Dry Run**. It searches public sources, downloads/reuses three clips, audits them, synthesizes the three narration sections per case, renders freeze/survival/punishment cards, and assembles a short preview.
+4. Watch the complete preview. Check the freeze timing, whether the HUD remains visible, the Survival value (including UNKNOWN cases), punishment card, Burmese voice/subtitles, and CPU render stability.
+
+The dry run is a technical preview, not an 8–12 minute episode and not a rights approval. Review the original source and usage rights manually before any upload. The existing YouTube QC approval gate remains in place.
+
 ## Data location
 
 The SQLite database is created automatically at:
