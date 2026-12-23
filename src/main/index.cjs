@@ -9,6 +9,9 @@ const { spawn } = require("node:child_process");
 const Database = require("better-sqlite3");
 const { discoverTwitchCS2Clips } = require("./twitch-discovery.cjs");
 const { discoverRedditCS2Videos } = require("./reddit-discovery.cjs");
+const { validateSurvivalAudit, buildSurvivalAuditPrompt } = require("./survival-audit.cjs");
+const { applyGlossaryLock } = require("./glossary-lock.cjs");
+const { renderSurvivalCase, concatSurvivalCases } = require("./case-renderer.cjs");
 
 let mainWindow;
 let db;
@@ -1065,6 +1068,18 @@ function initializeDatabase() {
       analyzed_at TEXT,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS survival_clip_audits (
+      project_id INTEGER NOT NULL,
+      clip_id TEXT NOT NULL,
+      source_path TEXT NOT NULL,
+      source_fingerprint TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      audit_json TEXT NOT NULL DEFAULT '{}',
+      error TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(project_id, clip_id),
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS automation_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, stage TEXT NOT NULL, status TEXT NOT NULL,
@@ -1892,6 +1907,158 @@ app.whenReady().then(() => {
     const analysisErrors=unique.filter(item=>item.analysis_error).slice(0,4).map(item=>({platform:item.platform||"YouTube",title:String(item.title||"").slice(0,100),error:String(item.analysis_error||"").slice(0,500)}));
     const clipErrors=unique.filter(item=>item.clip_download_error).slice(0,4).map(item=>({platform:item.platform||"YouTube",title:String(item.title||"").slice(0,100),error:String(item.clip_download_error||"").slice(0,500)}));
     return {items:unique,found:unique.length,theme:themeId,theme_label:selectedTheme.label,failed:failed+twitchFailed+redditFailed,categories_searched:(apiKey?selectedCategories.length:0),youtube_configured:Boolean(apiKey),youtube_found:youtubeItems.length,twitch_found:twitchFound,twitch_failed:twitchFailed,reddit_found:redditFound,reddit_failed:redditFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_failed:analysisErrors.length,analysis_errors:analysisErrors,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,clip_errors:clipErrors,gameplay_fallback:gameplayFallback,gameplay_fallback_error:gameplayFallbackError,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
+  });
+
+
+  ipcMain.handle("projects:survival:produce", async (_event, payload) => {
+    const projectId = Number(payload?.projectId);
+    const dryRun = payload?.dryRun === true;
+    const clipLimit = dryRun ? Math.max(1, Math.min(3, Number(payload?.clipLimit) || 3)) : 12;
+    const voice = String(payload?.voice || "shoon");
+    if (!Number.isSafeInteger(projectId) || projectId < 1) throw new Error("Invalid project.");
+    if (!["shoon","thazin","ko-banyar","htet-myat"].includes(voice)) throw new Error("Invalid Nara voice.");
+    const project = db.prepare("SELECT title FROM projects WHERE id=?").get(projectId);
+    if (!project) throw new Error("Project not found.");
+    const ffmpeg = String(process.env.FFMPEG_PATH || "ffmpeg").trim().replace(/^"|"$/g, "");
+    const ffmpegCheck = await runChildProcess(ffmpeg, ["-hide_banner","-version"], { timeoutMs: 15000 });
+    const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND media_type='video' ORDER BY sort_order,id").all(projectId)
+      .filter(row => fs.existsSync(row.file_path) && !String(row.original_name || "").startsWith("GAMEPLAY-BROLL-"));
+    if (visuals.length < clipLimit) throw new Error("Survival Audit အတွက် real video clip " + clipLimit + " ခု လိုအပ်ပါတယ်။ လက်ရှိ " + visuals.length + " ခုသာ ရှိပါတယ်။ Source Discovery ကို အရင် run ပါ။");
+    const selected = visuals.slice(0, clipLimit);
+    const staging = path.join(app.getPath("userData"), "media", "survival-audit", "project-" + projectId);
+    const exportDir = path.join(app.getPath("userData"), "exports", "project-" + projectId, "survival-audit");
+    fs.mkdirSync(staging, { recursive: true });
+    fs.mkdirSync(exportDir, { recursive: true });
+    const presetFile = path.join(app.getAppPath(), "config", "survival-render-presets.json");
+    let presetConfig = { default: {} };
+    try { presetConfig = JSON.parse(fs.readFileSync(presetFile, "utf8")); } catch (error) { console.warn("Survival render presets unavailable; using safe defaults:", error.message); }
+    const preset = { ...(presetConfig.default || {}) };
+    const glossaryFile = path.join(app.getAppPath(), "glossary.json");
+    let glossary = [];
+    try { glossary = JSON.parse(fs.readFileSync(glossaryFile, "utf8")).terms || []; } catch (error) { console.warn("CS2 glossary unavailable:", error.message); }
+    const modelDir = path.resolve(process.env.NARA_MODEL_DIR || path.join(app.getPath("userData"), "models", "nara-mini-v1"));
+    const synthScript = path.join(modelDir, "synthesize.py");
+    if (!fs.existsSync(synthScript)) throw new Error("Nara Mini model files not found: " + modelDir);
+    const python = String(process.env.NARA_PYTHON || "python");
+    const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) throw new Error("Gemini API key မတွေ့ပါ။ .env ထဲက GEMINI_API_KEY ကို စစ်ပါ။");
+    const runPython = async (args, label) => runChildProcess(python, args, { cwd: modelDir, timeoutMs: 60 * 60 * 1000 });
+    const audits = [];
+    let cacheHits = 0;
+    for (let index = 0; index < selected.length; index++) {
+      const visual = selected[index];
+      const stat = fs.statSync(visual.file_path);
+      const clipId = String(visual.original_name || path.basename(visual.file_path)).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 160);
+      const fingerprint = crypto.createHash("sha256").update([visual.file_path, stat.size, stat.mtimeMs].join("|")).digest("hex");
+      const cached = db.prepare("SELECT * FROM survival_clip_audits WHERE project_id=? AND clip_id=?").get(projectId, clipId);
+      if (cached && cached.source_fingerprint === fingerprint && cached.status === "complete") {
+        try {
+          const parsed = JSON.parse(cached.audit_json || "{}");
+          const duration = await probeMediaDuration(visual.file_path);
+          const checked = validateSurvivalAudit(parsed, duration);
+          if (checked.valid) { audits.push({ visual, clipId, duration, audit: checked.audit, cached: true }); cacheHits++; continue; }
+        } catch {}
+      }
+      emitMomentProgress(projectId, { status: "survival_audit", index: index + 1, total: selected.length, title: visual.original_name, message: "Gemini Vision keyframe စစ်ဆေးနေသည်…" });
+      const duration = await probeMediaDuration(visual.file_path);
+      if (!duration || duration < 2) throw new Error("Clip duration ကို ffprobe နဲ့ မဖတ်နိုင်ပါ: " + visual.original_name);
+      const contactPath = path.join(staging, clipId + "-contact.jpg");
+      const fps = (6 / duration).toFixed(8);
+      await runChildProcess(ffmpeg, ["-hide_banner","-y","-i",visual.file_path,"-vf","fps=" + fps + ",scale=480:-1,drawtext=text='%{pts\\:hms}':x=8:y=8:fontsize=20:fontcolor=yellow:box=1:boxcolor=black@0.7,tile=3x2","-frames:v","1",contactPath], { timeoutMs: 120000 });
+      if (!fs.existsSync(contactPath) || fs.statSync(contactPath).size < 1000) throw new Error("Could not extract keyframe contact sheet for " + visual.original_name);
+      const imageData = fs.readFileSync(contactPath).toString("base64");
+      const prompt = buildSurvivalAuditPrompt({ clipId, title: visual.original_name, durationSeconds: duration, theme: "CS2 Survival & Punishment Audit", frameCount: 6 });
+      const failures = [];
+      let accepted = null;
+      for (const model of geminiFallbackModels()) {
+        try {
+          const response = await geminiJsonRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: imageData } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } })
+          });
+          if (response.status < 200 || response.status >= 300) throw new Error(response.data?.error?.message || ("Gemini HTTP " + response.status));
+          const raw = (response.data.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
+          if (!raw) throw new Error("Gemini returned an empty audit.");
+          const parsed = JSON.parse(raw.replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/, "").trim());
+          const checked = validateSurvivalAudit(parsed, duration);
+          if (!checked.valid) throw new Error("Invalid Survival Audit JSON: " + checked.errors.join("; "));
+          accepted = { model, ...checked.audit };
+          break;
+        } catch (error) {
+          failures.push(model + ": " + String(error.message || error).slice(0, 300));
+          if (/HTTP 401|HTTP 403|API key|permission|not authorized/i.test(String(error.message || error))) break;
+        }
+      }
+      if (!accepted) {
+        const message = "Gemini Vision audit failed for " + visual.original_name + ": " + failures.join(" | ").slice(0, 1000);
+        db.prepare("INSERT INTO survival_clip_audits(project_id,clip_id,source_path,source_fingerprint,status,audit_json,error,updated_at) VALUES(?,?,?,?, 'failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,clip_id) DO UPDATE SET source_path=excluded.source_path,source_fingerprint=excluded.source_fingerprint,status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP")
+          .run(projectId, clipId, visual.file_path, fingerprint, message);
+        throw new Error(message);
+      }
+      db.prepare("INSERT INTO survival_clip_audits(project_id,clip_id,source_path,source_fingerprint,status,audit_json,error,updated_at) VALUES(?,?,?,?, 'complete',?,'',CURRENT_TIMESTAMP) ON CONFLICT(project_id,clip_id) DO UPDATE SET source_path=excluded.source_path,source_fingerprint=excluded.source_fingerprint,status='complete',audit_json=excluded.audit_json,error='',updated_at=CURRENT_TIMESTAMP")
+        .run(projectId, clipId, visual.file_path, fingerprint, JSON.stringify(accepted));
+      audits.push({ visual, clipId, duration, audit: accepted, cached: false });
+    }
+    if (!dryRun && audits.length < 8) throw new Error("8–12 မိနစ် Long-form အတွက် အနည်းဆုံး Survival case 8 ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ ရရှိပါတယ်။ 3-clip dry run အတွက် Dry Run ကို သုံးနိုင်ပါတယ်။");
+    const casePaths = [];
+    const allSubtitleCues = [];
+    const caseAudioPaths = [];
+    let subtitleCursor = 0;
+    for (let index = 0; index < audits.length; index++) {
+      const item = audits[index];
+      const caseDir = path.join(staging, item.clipId);
+      fs.mkdirSync(caseDir, { recursive: true });
+      const sections = ["hook", "freeze_analysis", "punishment"].map(key => applyGlossaryLock(item.audit.narration[key], glossary));
+      const wavParts = [];
+      const partDurations = [];
+      for (let partIndex = 0; partIndex < sections.length; partIndex++) {
+        const section = sections[partIndex];
+        const digest = crypto.createHash("sha256").update([section, voice, "glossary-v1"].join("|")).digest("hex").slice(0, 24);
+        const wavPath = path.join(caseDir, digest + ".wav");
+        if (!fs.existsSync(wavPath) || fs.statSync(wavPath).size < 1000) {
+          await runPython([synthScript, "--voice", voice, "--text", section, "--output", wavPath, "--threads", String(Math.max(1, Math.min(4, Number(process.env.NARA_CPU_THREADS) || 4)))], "Nara " + item.clipId + " segment " + (partIndex + 1));
+        }
+        if (!fs.existsSync(wavPath) || fs.statSync(wavPath).size < 1000) throw new Error("Nara did not create a valid WAV segment for " + item.clipId);
+        wavParts.push(wavPath);
+        partDurations.push(readWavDuration(wavPath));
+      }
+      const caseAudio = path.join(caseDir, "case-narration.wav");
+      const audioList = path.join(caseDir, "audio.concat.txt");
+      fs.writeFileSync(audioList, wavParts.map(file => "file '" + path.resolve(file).replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
+      await runChildProcess(ffmpeg, ["-hide_banner","-y","-f","concat","-safe","0","-i",audioList,"-c","copy",caseAudio], { timeoutMs: 120000 });
+      if (!fs.existsSync(caseAudio) || fs.statSync(caseAudio).size < 1000) throw new Error("Could not join Nara narration for " + item.clipId);
+      for (let partIndex = 0; partIndex < sections.length; partIndex++) {
+        const start = subtitleCursor + partDurations.slice(0, partIndex).reduce((sum, value) => sum + value, 0);
+        const end = start + partDurations[partIndex];
+        allSubtitleCues.push((allSubtitleCues.length + 1) + "\n" + formatSrtTime(start) + " --> " + formatSrtTime(end) + "\n" + sections[partIndex]);
+      }
+      const caseDuration = partDurations.reduce((sum, value) => sum + value, 0);
+      subtitleCursor += caseDuration;
+      const casePath = path.join(exportDir, "case-" + String(index + 1).padStart(2, "0") + "-" + item.clipId + ".mp4");
+      emitMomentProgress(projectId, { status: "survival_render", index: index + 1, total: audits.length, title: item.visual.original_name, message: "Freeze frame / survival meter / punishment card ကို CPU render လုပ်နေသည်…" });
+      await renderSurvivalCase({ ffmpeg, clipPath: item.visual.file_path, audit: item.audit, narrationPath: caseAudio, outputPath: casePath, workDir: caseDir, preset });
+      casePaths.push(casePath);
+      caseAudioPaths.push(caseAudio);
+    }
+    const subtitleSrt = allSubtitleCues.join("\n\n") + "\n";
+    const subtitlePath = path.join(staging, "survival-subtitles.srt");
+    fs.writeFileSync(subtitlePath, subtitleSrt, "utf8");
+    const safeName = String(project.title || "CS2-Survival-Audit").replace(/[<>:"/\\|?*]+/g, "-").slice(0, 80);
+    const outputPath = path.join(exportDir, safeName + (dryRun ? "-3-clip-dry-run.mp4" : "-survival-audit-longform.mp4"));
+    await concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath, preset });
+    const longAudio = path.join(exportDir, safeName + "-survival-narration.wav");
+    const longAudioList = path.join(staging, "long-audio.concat.txt");
+    fs.writeFileSync(longAudioList, caseAudioPaths.map(file => "file '" + path.resolve(file).replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
+    await runChildProcess(ffmpeg, ["-hide_banner","-y","-f","concat","-safe","0","-i",longAudioList,"-c","copy",longAudio], { timeoutMs: 180000 });
+    const scriptText = audits.map((item, index) => "CASE " + (index + 1) + " — " + item.visual.original_name + "\n" + item.audit.narration.hook + "\n" + item.audit.narration.freeze_analysis + "\n" + item.audit.narration.punishment + "\nPunishment Score: " + item.audit.punishment_score + "/100 · " + item.audit.verdict_tag).join("\n\n");
+    db.prepare("INSERT INTO project_scripts(project_id,script_text,subtitle_srt,audio_path,audio_voice,audio_generated_at,video_path,sources_json) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP,?,?) ON CONFLICT(project_id) DO UPDATE SET script_text=excluded.script_text,subtitle_srt=excluded.subtitle_srt,audio_path=excluded.audio_path,audio_voice=excluded.audio_voice,audio_generated_at=CURRENT_TIMESTAMP,video_path=excluded.video_path,sources_json=excluded.sources_json,updated_at=CURRENT_TIMESTAMP")
+      .run(projectId, scriptText, subtitleSrt, longAudio, voice, outputPath, JSON.stringify(audits.map(item => ({ clip_id: item.clipId, source_path: item.visual.file_path, audit: item.audit }))));
+    db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
+    db.prepare("UPDATE project_qc SET approved_video_path='',approved_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(projectId);
+    const durationSeconds = caseAudioPaths.reduce((sum, file) => sum + readWavDuration(file), 0);
+    emitMomentProgress(projectId, { status: "survival_complete", message: (dryRun ? "3-clip dry run" : "Survival Audit long-form") + " render ပြီးပါပြီ။" });
+    return { output_path: outputPath, audio_path: longAudio, subtitle_srt: subtitleSrt, case_count: audits.length, cached_cases: cacheHits, duration_seconds: durationSeconds, dry_run: dryRun, audit_summary: audits.map(item => ({ clip_id: item.clipId, punishment_score: item.audit.punishment_score, verdict_tag: item.audit.verdict_tag, survival_before_pct: item.audit.survival_before_pct, survival_after_pct: item.audit.survival_after_pct, cached: item.cached })) };
   });
 
   ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
