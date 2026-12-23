@@ -2098,9 +2098,18 @@ app.whenReady().then(() => {
       await runChildProcess(ffmpeg, ["-hide_banner","-y","-f","concat","-safe","0","-i",audioList,"-c","copy",caseAudio], { timeoutMs: 120000 });
       if (!fs.existsSync(caseAudio) || fs.statSync(caseAudio).size < 1000) throw new Error("Could not join Nara narration for " + item.clipId);
       for (let partIndex = 0; partIndex < sections.length; partIndex++) {
-        const start = subtitleCursor + partDurations.slice(0, partIndex).reduce((sum, value) => sum + value, 0);
-        const end = start + partDurations[partIndex];
-        allSubtitleCues.push((allSubtitleCues.length + 1) + "\n" + formatSrtTime(start) + " --> " + formatSrtTime(end) + "\n" + sections[partIndex]);
+        const segmentStart = subtitleCursor + partDurations.slice(0, partIndex).reduce((sum, value) => sum + value, 0);
+        const segmentDuration = partDurations[partIndex];
+        const subtitleParts = splitNarrationChunks(sections[partIndex], 90);
+        const totalWeight = subtitleParts.reduce((sum, part) => sum + Math.max(1, [...part].length), 0) || 1;
+        let elapsed = 0;
+        for (let cueIndex = 0; cueIndex < subtitleParts.length; cueIndex++) {
+          const weight = Math.max(1, [...subtitleParts[cueIndex]].length);
+          const cueStart = segmentStart + elapsed;
+          elapsed += cueIndex === subtitleParts.length - 1 ? segmentDuration - elapsed : segmentDuration * weight / totalWeight;
+          const cueEnd = segmentStart + elapsed;
+          allSubtitleCues.push((allSubtitleCues.length + 1) + "\\n" + formatSrtTime(cueStart) + " --> " + formatSrtTime(cueEnd) + "\\n" + subtitleParts[cueIndex]);
+        }
       }
       const caseDuration = partDurations.reduce((sum, value) => sum + value, 0);
       const sourceStat = fs.statSync(item.visual.file_path);
