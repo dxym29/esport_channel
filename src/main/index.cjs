@@ -1581,7 +1581,7 @@ app.whenReady().then(() => {
         }
       }catch(error){twitchFailed++;console.warn("Twitch CS2 clip discovery failed:",error.message);}
     }
-    const unique=[...new Map(results.map(item=>[item.video_id,item])).values()];
+    const unique=[...new Map(results.map(item=>[item.video_id,item])).values()].sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
     if(unique.length&&apiKey){
       try{
         const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
@@ -1657,8 +1657,13 @@ app.whenReady().then(() => {
       }
     }
     const sourceName="YouTube CS2 Moment Discovery";
-    let source=db.prepare("SELECT id FROM sources WHERE name=? AND url=? LIMIT 1").get(sourceName,"https://www.youtube.com/");
-    if(!source){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(sourceName,"Video Discovery","https://www.youtube.com/","YouTube search metadata for CS2 gameplay and community moments; descriptions are not independent verification.");source={id:Number(inserted.lastInsertRowid)};}
+    const getDiscoverySource=(platform)=>{
+      const name=platform==="Twitch"?"Twitch CS2 Public Clips":sourceName;
+      const url=platform==="Twitch"?"https://www.twitch.tv/":"https://www.youtube.com/";
+      let row=db.prepare("SELECT id FROM sources WHERE name=? AND url=? LIMIT 1").get(name,url);
+      if(!row){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(name,"Video Discovery",url,platform==="Twitch"?"Public Twitch CS2 clips; metadata matching only, human review required.":"YouTube public video metadata and Gemini video analysis; human review required.");row={id:Number(inserted.lastInsertRowid)};}
+      return {id:Number(row.id),name};
+    };
     const findCandidate=db.prepare("SELECT id FROM story_candidates WHERE canonical_url=?");
     const insertCandidate=db.prepare("INSERT INTO story_candidates(canonical_url,title,description,published_at) VALUES(?,?,?,?)");
     const updateCandidate=db.prepare("UPDATE story_candidates SET title=?,description=?,published_at=?,last_seen_at=CURRENT_TIMESTAMP,category=?,relevance='review',importance=?,confidence='low',relevance_score=?,matched_terms=?,analyzed_at=CURRENT_TIMESTAMP,research_status=?,research_summary=? WHERE id=?");
@@ -1671,17 +1676,18 @@ app.whenReady().then(() => {
     let existingMomentCount=Number(db.prepare("SELECT COUNT(*) AS n FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? AND c.category LIKE '%Moment%'").get(id).n);
     for(const item of unique){
       const category=categories.find(c=>c.label===item.content_type);
-      const metadataDescription=["YouTube moment-discovery metadata.", "Category: "+(item.content_type||"CS2 Moment"), "Channel: "+item.channel_title, "Video title: "+item.title, "Published: "+item.published_at, "Duration seconds: "+Number(item.duration_seconds||0), "Views at discovery: "+Number(item.view_count||0), "Moment discovery score (heuristic): "+Number(item.moment_score||0), "YouTube license: "+String(item.youtube_license||"unknown"), "Video tags: "+(item.tags||[]).join(", "), "Uploader description: "+item.description, "Video URL: "+item.url].join("\n");
+      const itemSource=getDiscoverySource(item.platform||"YouTube");
+      const metadataDescription=[String(item.platform||"YouTube")+" moment-discovery metadata.", "Category: "+(item.content_type||"CS2 Moment"), "Channel: "+item.channel_title, "Video title: "+item.title, "Published: "+item.published_at, "Duration seconds: "+Number(item.duration_seconds||0), "Views at discovery: "+Number(item.view_count||0), "Moment discovery score (heuristic): "+Number(item.moment_score||0), "Platform/license status: "+String(item.license||item.youtube_license||"unknown"), "Video tags: "+(item.tags||[]).join(", "), "Uploader description: "+item.description, "Video URL: "+item.url].join("\n");
       const analysisDescription=item.analysis?["Gemini video-content analysis (AI-generated; review the original video before publishing):","Video summary: "+String(item.analysis.video_summary||""),...(item.analysis.moments||[]).map((moment,index)=>"Moment "+(index+1)+" | "+moment.category+" | "+moment.start_seconds+"-"+moment.end_seconds+" seconds | "+moment.headline_en+" | "+moment.description_en+" | players: "+(moment.players||[]).join(", ")+" | confidence: "+moment.confidence+" | observed evidence: "+moment.evidence)].join("\n"):"";
       const description=[metadataDescription,analysisDescription].filter(Boolean).join("\n\n");
       let candidate=findCandidate.get(item.url);
       if(!candidate){const inserted=insertCandidate.run(item.url,item.title||"CS2 Moment",description,item.published_at||"");candidate={id:Number(inserted.lastInsertRowid)};}
-      const analysisStatus=item.analysis?"video_analyzed":"metadata_only";
-      const researchSummary=item.analysis?"Gemini analyzed the public video and extracted "+Number(item.analysis.moments?.length||0)+" timestamped moment(s); AI timestamps require review.":"Video title/description metadata only; inspect the source video before asserting the exact gameplay event.";
+      const analysisStatus=item.platform==="Twitch"?"metadata_match":item.analysis?"video_analyzed":"metadata_only";
+      const researchSummary=item.platform==="Twitch"?"Twitch clip selected by game category and title/caption metadata only; the actual visual event has not been verified.":item.analysis?"Gemini analyzed the public video and extracted "+Number(item.analysis.moments?.length||0)+" timestamped moment(s); AI timestamps require review.":"Video title/description metadata only; inspect the source video before asserting the exact gameplay event.";
       updateCandidate.run(item.title||"CS2 Moment",description,item.published_at||"",item.moment_kind||"Gameplay Moment",category?.key==="moment_clutch"||category?.key==="moment_bestplay"?3:2,3,JSON.stringify([item.content_type,item.channel_title]),analysisStatus,researchSummary,candidate.id);
-      insertSourceItem.run(source.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,item.analysis?"YouTube video analyzed by Gemini "+item.analysis.model+"; AI timestamps require review.":"YouTube video metadata only; video frames and transcript have not been analyzed.");
-      const sourceItem=findSourceItem.get(source.id,item.url);
-      linkSource.run(candidate.id,source.id,sourceItem?.id||null,sourceName,item.url);
+      insertSourceItem.run(itemSource.id,item.title||"CS2 Moment",item.url,item.description||"",item.published_at||"",item.title||"CS2 Moment",description,item.platform==="Twitch"?"Twitch clip metadata matched; visual event not independently analyzed.":item.analysis?"YouTube video analyzed by Gemini "+item.analysis.model+"; AI timestamps require review.":"YouTube video metadata only; video frames and transcript have not been analyzed.");
+      const sourceItem=findSourceItem.get(itemSource.id,item.url);
+      linkSource.run(candidate.id,itemSource.id,sourceItem?.id||null,itemSource.name,item.url);
       if((!item.analysis||Array.isArray(item.analysis.moments)&&item.analysis.moments.length>0)&&existingMomentCount<4&&!findProjectItem.get(id,candidate.id)){
         rank++;db.prepare("INSERT INTO project_story_items(project_id,story_candidate_id,selection_rank) VALUES(?,?,?)").run(id,candidate.id,rank);
         existingMomentCount++;addedToProject++;
