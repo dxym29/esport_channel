@@ -51,6 +51,7 @@ export default function App() {
   const [renderMessage, setRenderMessage] = useState("");
   const [autoProduceBusy,setAutoProduceBusy] = useState(false);
   const [autoProduceMessage,setAutoProduceMessage] = useState("");
+  const [autoProduceFailedStage,setAutoProduceFailedStage] = useState("");
   const [renderPath, setRenderPath] = useState("");
   const [shortStart,setShortStart] = useState("0");
   const [shortDuration,setShortDuration] = useState("60");
@@ -340,11 +341,16 @@ export default function App() {
     catch (err) { setVisualMessage(err.message || "Could not remove visual."); }
     finally { setVisualBusy(false); }
   }
-  async function autoProduceProject() {
+  async function autoProduceProject(resumeFrom="discover") {
     if(!selectedProject || autoProduceBusy) return;
-    setAutoProduceBusy(true);setAutoProduceMessage("1/5 · ရွေးထားတဲ့ Theme အတွက် ကိုက်ညီတဲ့ Video တစ်ခုကို ရွေးပြီး အပြည့် Download / Gemini စစ်ဆေးနေသည်…");setMomentProgress(null);
+    let activeStage=resumeFrom;
+    setAutoProduceFailedStage("");
+    setAutoProduceBusy(true);
+    if(resumeFrom==="discover") {setAutoProduceMessage("1/5 · ရွေးထားတဲ့ Theme အတွက် ကိုက်ညီတဲ့ Video တစ်ခုကို ရွေးပြီး အပြည့် Download / Gemini စစ်ဆေးနေသည်…");setMomentProgress(null);}
+    else setAutoProduceMessage("ပြတ်သွားသည့် "+(resumeFrom==="script"?"Gemini Script":resumeFrom==="audio"?"Nara Voice / Subtitle":"Video Render")+" အဆင့်မှ ပြန်စနေသည်…");
     setScriptMessage("");setNarrationMessage("");setRenderMessage("");setRenderPath("");
     try{
+      if(resumeFrom==="discover") {
       try{
         const discovery=await window.studio.searchProjectVideoSources({projectId:selectedProject.id,theme:recapTheme});
         setVideoSources(discovery.items||[]);
@@ -353,6 +359,7 @@ export default function App() {
         setVideoSourceMessage("YouTube "+Number(discovery.youtube_found||0)+" · Twitch "+Number(discovery.twitch_found||0)+" · Reddit "+Number(discovery.reddit_found||0)+" · "+Number(discovery.found||0)+" candidates · Gemini analyzed "+Number(discovery.analyzed_videos||0)+" · failed "+Number(discovery.analysis_failed||0)+" · "+Number(discovery.moments_detected||0)+" moments · Download "+Number(discovery.clips_downloaded||0)+" clips"+(discovery.clips_reused?" · "+discovery.clips_reused+" reused":"")+(discovery.clip_download_failed?" · "+discovery.clip_download_failed+" download failed":"")+(discovery.analysis_errors?.length?" · Gemini: "+discovery.analysis_errors[0].error:"")+(discovery.clip_errors?.length?" · Download: "+discovery.clip_errors[0].error:"")+(discovery.gameplay_fallback?.reused?" · CS2 gameplay B-roll reused":discovery.gameplay_fallback?" · CS2 gameplay B-roll downloaded":discovery.gameplay_fallback_error?" · Gameplay fallback: "+discovery.gameplay_fallback_error:"")+(discovery.youtube_configured?"":" · YOUTUBE_API_KEY မတွေ့ပါ")+(discovery.twitch_failed?" · Twitch search failed "+discovery.twitch_failed:"")+(discovery.reddit_failed?" · Reddit search failed "+discovery.reddit_failed:""));
       }catch(discoveryError){
         setVideoSourceMessage("Moment search မရရှိသေးပါ — "+(discoveryError.message||"Video discovery unavailable"));
+      }
       }
       const currentVisuals=await window.studio.listProjectVisuals(selectedProject.id);
       setProjectVisuals(currentVisuals||[]);
@@ -363,18 +370,31 @@ export default function App() {
       const refreshedStories=await window.studio.listProjectStories(selectedProject.id);
       setProjectStories(refreshedStories||[]);
       if(!refreshedStories?.length)throw new Error("News သို့မဟုတ် CS2 Moment source မတွေ့သေးပါ။ YouTube/Twitch credentials (optional) နှင့် Reddit public search connection ကို စစ်ပါ။");
-      setAutoProduceMessage("2/5 · Gemini က Video အပြည့်ကိုကြည့်ပြီး ရေးထားတဲ့ အကြောင်းအရာအပေါ် မြန်မာ Recap Script ထုတ်နေသည်…");
-      const generated=await window.studio.generateProjectScript(selectedProject.id);
-      const scriptText=String(generated.script_text||"").trim();
-      if(!scriptText)throw new Error("Gemini က အသုံးပြုနိုင်တဲ့ Script မထုတ်ပေးခဲ့ပါ။");
-      setProjectScript(scriptText);
-      try{setScriptSources(JSON.parse(generated.sources_json||"[]"));}catch{setScriptSources([]);}
+      let savedScript=null;
+      let scriptText="";
+      if(resumeFrom==="discover" || resumeFrom==="script") {
+        activeStage="script";
+        setAutoProduceMessage("2/5 · Gemini က မြန်မာ Recap Script ထုတ်နေသည်… (503 / timeout ဖြစ်ပါက model တစ်ခုချင်း ပြန်စမ်းမည်)");
+        const generated=await window.studio.generateProjectScript(selectedProject.id);
+        scriptText=String(generated.script_text||"").trim();
+        if(!scriptText)throw new Error("Gemini က အသုံးပြုနိုင်တဲ့ Script မထုတ်ပေးခဲ့ပါ။");
+        setProjectScript(scriptText);
+        try{setScriptSources(JSON.parse(generated.sources_json||"[]"));}catch{setScriptSources([]);}
+      } else {
+        savedScript=await window.studio.getProjectScript(selectedProject.id);
+        scriptText=String(savedScript?.script_text||"").trim();
+        if(!scriptText)throw new Error("ပြန်ဆက်ရန် သိမ်းထားသော Script မရှိပါ။ Auto Produce ကို အစမှ ပြန်စပါ။");
+        setProjectScript(scriptText);
+        try{setScriptSources(JSON.parse(savedScript.sources_json||"[]"));}catch{setScriptSources([]);}
+      }
+      activeStage="audio";
       setAutoProduceMessage("3/5 · Download လုပ်ထားတဲ့ gameplay video clips တွေကို timeline ထဲမှာ ထိန်းထားပြီး Nara Voice + Subtitle ထုတ်နေသည်…");
       const audio=await window.studio.generateProjectAudio({projectId:selectedProject.id,scriptText,voice:narrationVoice,autoSave:true});
       if(audio.canceled||!audio.audio_path)throw new Error("Narration ထုတ်လုပ်မှုကို ပယ်ဖျက်လိုက်ပါတယ်။");
       setNarrationPath(audio.audio_path);
       setSubtitleSrt(audio.subtitle_srt||"");
       setSubtitleMessage("Nara WAV တကယ့်ကြာချိန်အပေါ် အခြေခံပြီး Subtitle ကို အလိုအလျောက်ချိန်ညှိပြီးပါပြီ။");
+      activeStage="render";
       setAutoProduceMessage("4/5 · Download လုပ်ထားတဲ့ real video clips တွေကို Scene စီပြီး Auto Edit / MP4 Render လုပ်နေသည်…");
       const arranged=await window.studio.arrangeProjectVisualsByStory(selectedProject.id);
       setProjectVisuals(arranged||[]);
@@ -385,7 +405,8 @@ export default function App() {
       setQcApproved(false);
       setAutoProduceMessage("5/5 · Real video footage ပါတဲ့ Recap MP4 အဆင်သင့်ဖြစ်ပါပြီ။ နောက်ဆုံး QC စစ်ဆေးပြီးမှ Upload လုပ်နိုင်ပါတယ်။");
     }catch(err){
-      setAutoProduceMessage("Auto Produce ရပ်သွားသည် — "+(err.message||"Unknown error"));
+      setAutoProduceFailedStage(activeStage);
+      setAutoProduceMessage("Auto Produce ရပ်သွားသည် ("+(activeStage==="script"?"Gemini Script":activeStage==="audio"?"Nara Voice / Subtitle":"Video Render")+") — "+(err.message||"Unknown error")+" · ပြီးထားသောအဆင့်များကို မဖျက်ထားပါ။ Resume ခလုတ်နဲ့ ဒီအဆင့်ကနေ ပြန်စနိုင်ပါတယ်။");
     }finally{setAutoProduceBusy(false);}
   }
 
@@ -579,7 +600,7 @@ export default function App() {
                 <p className="narration-note">ပထမဆုံးအသုံးပြုရန် README ရှိ Nara Mini setup ကို တစ်ကြိမ်လုပ်ပါ။ CPU ပေါ်တွင် အချိန်ကြာနိုင်ပြီး WAV ဖိုင်ကို export ပြီးမှ ပြန်နားထောင်နိုင်သည်။ Script ပြောင်းလဲပါက အသံကို ပြန်ထုတ်ပါ။</p>
               </div>
               <div className="video-render-panel">
-                <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>YouTube, Twitch နဲ့ Reddit public clips တွေထဲက caption/title နဲ့ CS2 moment ကိုက်ညီမှုကို ရွေးပြီး yt-dlp + FFmpeg နဲ့ Timeline ထဲထည့်မယ်။ Visual / copyright QC ကို လူကိုယ်တိုင်လုပ်ရမယ်။</small></div><div className="script-actions"><button className="primary-button small" disabled={autoProduceBusy || scriptBusy || narrationBusy || renderBusy || visualBusy || videoSourceBusy} onClick={autoProduceProject}>{autoProduceBusy ? "Producing…" : "Auto Produce Recap"}</button><button className="secondary-button" disabled={autoProduceBusy || visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
+                <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>YouTube, Twitch နဲ့ Reddit public clips တွေထဲက caption/title နဲ့ CS2 moment ကိုက်ညီမှုကို ရွေးပြီး yt-dlp + FFmpeg နဲ့ Timeline ထဲထည့်မယ်။ Visual / copyright QC ကို လူကိုယ်တိုင်လုပ်ရမယ်။</small></div><div className="script-actions"><button className="primary-button small" disabled={autoProduceBusy || scriptBusy || narrationBusy || renderBusy || visualBusy || videoSourceBusy} onClick={()=>autoProduceProject("discover")}>{autoProduceBusy ? "Producing…" : "Auto Produce Recap"}</button>{autoProduceFailedStage && <button className="secondary-button" disabled={autoProduceBusy || scriptBusy || narrationBusy || renderBusy || visualBusy} onClick={()=>autoProduceProject(autoProduceFailedStage)}>Resume from {autoProduceFailedStage==="script"?"Gemini Script":autoProduceFailedStage==="audio"?"Nara Voice / Subtitle":"Video Render"}</button>}<button className="secondary-button" disabled={autoProduceBusy || visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
                 {autoProduceMessage && <p className="story-analysis-message">{autoProduceMessage}</p>}
                 <div className="video-source-discovery">
                   <div className="subtitle-heading"><div><b>CS2 Moment & Video Discovery</b><small>ဒီနေ့ Recap Theme ကို အရင်ရွေးပါ။ အဲဒီ Theme နဲ့ကိုက်ညီတဲ့ Video တစ်ခုကို ရွေး၊ အပြည့် Download လုပ်ပြီး Gemini က တကယ့် Video ကိုကြည့်ကာ Script အတွက် အချက်အလက်ထုတ်ပေးပါမယ်။</small></div><div className="theme-picker"><label htmlFor="recap-theme">Today’s recap theme</label><select id="recap-theme" value={recapTheme} disabled={videoSourceBusy || autoProduceBusy} onChange={event=>setRecapTheme(event.target.value)}>{recapThemes.map(theme=><option key={theme.id} value={theme.id}>{theme.label}</option>)}</select><small>{recapThemes.find(theme=>theme.id===recapTheme)?.description}</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy || autoProduceBusy} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching moments…" : "Find CS2 moments"}</button></div>
