@@ -381,7 +381,7 @@ export default function App() {
       const rendered=await window.studio.renderProjectVideo({projectId:selectedProject.id,subtitleSrt:audio.subtitle_srt||"",autoSave:true});
       if(rendered.canceled||!rendered.output_path)throw new Error("MP4 Render ကို ပယ်ဖျက်လိုက်ပါတယ်။");
       setRenderPath(rendered.output_path);
-      setRenderMessage("MP4 render ပြီးပါပြီ · "+Number(rendered.video_count||0)+" video clips · "+Number(rendered.image_count||0)+" still images · "+Math.round(Number(rendered.duration_seconds||0))+" seconds.");
+      setRenderMessage("MP4 render ပြီးပါပြီ · "+Number(rendered.video_count||0)+" video clips · "+Number(rendered.image_count||0)+" still images · Myanmar subtitle "+Number(rendered.subtitle_cue_count||0)+" cues · "+Math.round(Number(rendered.duration_seconds||0))+" seconds.");
       setQcApproved(false);
       setAutoProduceMessage("5/5 · Real video footage ပါတဲ့ Recap MP4 အဆင်သင့်ဖြစ်ပါပြီ။ နောက်ဆုံး QC စစ်ဆေးပြီးမှ Upload လုပ်နိုင်ပါတယ်။");
     }catch(err){
