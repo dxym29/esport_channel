@@ -83,6 +83,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
   const width = Number(preset.width) || 1920;
   const height = Number(preset.height) || 1080;
   const freezeLabel = audit.survival_before_pct == null ? "SURVIVAL: UNKNOWN" : "SURVIVAL: " + audit.survival_before_pct + "%";
+  const survivalBar = audit.survival_before_pct == null ? "" : ",drawbox=x=iw*0.25:y=ih*0.91:w=iw*0.5:h=ih*0.025:color=white@0.25:t=fill,drawbox=x=iw*0.25:y=ih*0.91:w=iw*0.5*" + (Math.max(0, Math.min(100, Number(audit.survival_before_pct))) / 100) + ":h=ih*0.025:color=0x35d07f:t=fill";
   const punishment = "PUNISHMENT SCORE: " + audit.punishment_score + "/100";
   const verdict = String(audit.verdict_tag || "UNKNOWN") + " · " + (audit.survival_after_pct == null ? "AFTER UNKNOWN" : "AFTER " + audit.survival_after_pct + "%");
   await run(ffmpeg, ["-hide_banner", "-y", "-ss", String(freezeAt), "-i", clipPath, "-frames:v", "1", "-vf", base + ",format=rgb24", freezePath], 90000);
@@ -107,7 +108,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
     "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=0.28",
     "-filter_complex",
     "[0:v]trim=start=0:end=" + preDuration.toFixed(3) + ",setpts=PTS-STARTPTS," + base + "[pre];" +
-    "[1:v]trim=duration=" + hold.toFixed(3) + ",setpts=PTS-STARTPTS," + base +
+    "[1:v]trim=duration=" + hold.toFixed(3) + ",setpts=PTS-STARTPTS," + base + survivalBar +
       ",drawbox=x=0:y=ih*0.72:w=iw:h=ih*0.16:color=black@0.72:t=fill" +
       ",drawtext=font='Arial':text='" + quoteDrawtext(freezeLabel) + "':fontcolor=white:fontsize=48:x=(w-text_w)/2:y=h*0.77" +
       ",drawtext=font='Arial':text='DECISION POINT':fontcolor=yellow:fontsize=30:x=(w-text_w)/2:y=h*0.84[hold];" +
