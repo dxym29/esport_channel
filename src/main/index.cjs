@@ -943,7 +943,12 @@ function initializeDatabase() {
     { name: "Google News — CS2 Results & Events", url: googleNewsFeed('CS2 match results OR Counter-Strike 2 tournament results'), notes: "Cross-publisher match, tournament and result discovery." },
     { name: "Google News — CS2 Rosters & Transfers", url: googleNewsFeed('CS2 roster transfer signing benched Counter-Strike'), notes: "Cross-publisher roster, transfer and team news discovery." },
     { name: "Google News — CS2 Players & Community", url: googleNewsFeed('Counter-Strike 2 player interview reaction controversy community'), notes: "Cross-publisher player, interview and community-story discovery." },
-    { name: "Google News — CS2 Game Updates", url: googleNewsFeed('Counter-Strike 2 Valve update patch notes map pool'), notes: "Cross-publisher game updates; prioritize Valve as the primary confirmation." }
+    { name: "Google News — CS2 Game Updates", url: googleNewsFeed('Counter-Strike 2 Valve update patch notes map pool'), notes: "Cross-publisher game updates; prioritize Valve as the primary confirmation." },
+    { name: "Google News — ESL / IEM CS2", url: googleNewsFeed('ESL IEM Counter-Strike 2 CS2 tournament'), notes: "Discovery feed for ESL and Intel Extreme Masters CS2 event news." },
+    { name: "Google News — BLAST Premier CS2", url: googleNewsFeed('BLAST Premier Counter-Strike 2 CS2'), notes: "Discovery feed for BLAST Premier CS2 event and team coverage." },
+    { name: "Google News — PGL CS2", url: googleNewsFeed('PGL Counter-Strike 2 CS2 tournament'), notes: "Discovery feed for PGL CS2 event announcements and results." },
+    { name: "Google News — FACEIT CS2", url: googleNewsFeed('FACEIT Counter-Strike 2 CS2 esports'), notes: "Discovery feed for FACEIT CS2 competition and community coverage." },
+    { name: "Google News — CS2 Viral Clips & Highlights", url: googleNewsFeed('CS2 Counter-Strike 2 viral clip highlight clutch ace funny moment'), notes: "Discovery feed for public reporting and discussion of notable CS2 moments." }
   ];
   const insertDefaultSource = db.prepare(
     "INSERT INTO sources (name,source_type,url,notes,status) VALUES (?,'RSS / Atom Feed',?,?,'active')"
