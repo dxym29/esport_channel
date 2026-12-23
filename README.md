@@ -185,7 +185,7 @@ The default production direction is now **CS2 Survival & Punishment Audit**. It 
 
 Choose the Survival & Punishment Audit theme and run **Harvest CS2 source pool**, or click **Produce Survival Audit** (it harvests automatically before production). This is a backlog workflow rather than a one-query/one-episode search:
 - YouTube Data API searches fail-signals such as `throw`, `biggest whiff`, `1v5 fail`, `teamkill`, `overtime choke`, `silver moments`, `economy mistake`, `overpeek`, and `bad peek`. Survival searches are not restricted to the last 180 days and request up to 25 results per query category.
-- Twitch Helix harvests the last 30 days of public CS2 clips, prioritizing 15–45 second clips whose titles contain fail/throw/choke/whiff/teamkill/misplay signals. If a title has no signal it remains a lower-priority candidate for Gemini to judge.
+- Twitch Helix harvests a rolling 35-day window using five API-safe seven-day requests, prioritizing 15–45 second clips whose titles contain fail/throw/choke/whiff/teamkill/misplay signals. If a title has no signal it remains a lower-priority candidate for Gemini to judge.
 - Reddit searches five CS2 community fail-signal query groups over the last month and keeps 15–45 second hosted videos where the public JSON endpoint permits access.
 
 Every discovered candidate is merged by `clip_id` into a persistent per-project `sources_pool.json` under Electron's userData media folder. Its status is `queued`, `audited`, `rejected`, or `used`; reruns preserve these states and do not harvest the same used/rejected candidates into the active analysis batch. The repository-root `sources_pool.json` is only the schema template. The UI reports queue counts.
