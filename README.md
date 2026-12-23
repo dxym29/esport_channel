@@ -203,7 +203,7 @@ Each case contains:
 
 The editable root `glossary.json` locks common CS2 terms and player-name spellings before TTS. `config/survival-render-presets.json` controls CPU render settings, crop and masks. The default `clean_gameplay` preset preserves the complete HUD. The optional sponsor-strip preset must be checked against the HUD before use. Rendering remains CPU-first (maximum four threads by default), H.264/AAC, with Myanmar subtitles in safe margins.
 
-A full episode requires at least eight usable cases and narration between 8 and 12 minutes. If sources or narration do not meet that target, the full render is stopped instead of padding with fake footage or pretending the duration is valid.
+A full episode requires at least eight usable cases and an assembled timeline between 8 and 12 minutes, including the cold open. The final MP4 duration is checked with ffprobe; if the cases do not meet that target, the full render is stopped instead of padding with fake footage or pretending the duration is valid.
 
 ### First verification: 3-clip dry run
 
