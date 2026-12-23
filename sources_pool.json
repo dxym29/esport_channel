@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "description": "Template only. Runtime source candidates are harvested into the per-project sources_pool.json under Electron userData.",
+  "status_values": [
+    "queued",
+    "audited",
+    "rejected",
+    "used"
+  ],
+  "items": []
+}
