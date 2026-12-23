@@ -1656,20 +1656,21 @@ app.whenReady().then(() => {
     const apiKey=String(process.env.YOUTUBE_API_KEY||"").trim();
     const twitchConfigured=Boolean(String(process.env.TWITCH_CLIENT_ID||"").trim()&&String(process.env.TWITCH_CLIENT_SECRET||"").trim());
     const categories=[
-      {key:"moment_clutch",label:"Clutch & Ace",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 insane clutch 1v3 1v4 1v5 ace pro match"},
-      {key:"moment_bestplay",label:"Best Plays & Multi-kills",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 best plays insane multi kill highlight pro"},
-      {key:"moment_comeback",label:"Comebacks & Big Rounds",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 insane comeback overtime match point round"},
-      {key:"moment_wtf",label:"WTF & Funny Moments",kind:"Community Moment",query:"CS2 Counter Strike 2 funniest WTF unexpected moments"},
-      {key:"moment_fails",label:"Fails & Whiffs",kind:"Community Moment",query:"CS2 Counter Strike 2 pro fails whiffs funny missed shots"},
-      {key:"moment_reactions",label:"Player Reactions & Interviews",kind:"Player Moment",query:"CS2 Counter Strike 2 pro player reaction interview emotional moments"},
-      {key:"moment_highlights",label:"Tournament Highlights",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 tournament best moments highlights official"}
+      {key:"moment_clutch",label:"Clutch Survival Decisions",kind:"Survival Case",query:"CS2 Counter-Strike 2 clutch survival decision mistake overpeek isolated player punished round"},
+      {key:"moment_bestplay",label:"High-Risk Plays & Punishment",kind:"Survival Case",query:"CS2 Counter-Strike 2 high risk aggressive peek punished bad positioning exposed player"},
+      {key:"moment_comeback",label:"Round-Swinging Decisions",kind:"Survival Case",query:"CS2 Counter-Strike 2 critical round decision mistake lost advantage comeback throw"},
+      {key:"moment_wtf",label:"Unexpected Survival Moments",kind:"Community Case",query:"CS2 Counter-Strike 2 public matchmaking unexpected survival mistake bizarre decision"},
+      {key:"moment_fails",label:"Mistakes & Punished Peeks",kind:"Survival Case",query:"CS2 Counter-Strike 2 overpeek whiff bad utility timing punished mistake low HP"},
+      {key:"moment_reactions",label:"Player Reactions to Mistakes",kind:"Player Case",query:"CS2 Counter-Strike 2 pro player reaction after costly mistake lost round interview"},
+      {key:"moment_highlights",label:"Tournament Decision Audits",kind:"Survival Case",query:"CS2 Counter-Strike 2 tournament decisive round risky decision overpeek punished clutch"}
     ];
     const themeDefinitions={
-      player_moments:{label:"Celebrity / Pro Player Moments",searchQuery:"professional Counter-Strike 2 star player viral moment reaction interview personality",categories:["moment_reactions","moment_bestplay","moment_clutch"]},
-      public_wtf:{label:"Public Match WTF Moments",searchQuery:"Counter-Strike 2 public matchmaking FACEIT pug funny unexpected bizarre WTF moment",categories:["moment_wtf","moment_fails"]},
-      tournaments:{label:"Tournament Recap",searchQuery:"Counter-Strike 2 recent esports LAN tournament official stage playoff grand final highlights",categories:["moment_highlights","moment_comeback","moment_bestplay","moment_clutch"]},
-      clutch_ace:{label:"Clutch / Ace Highlights",searchQuery:"Counter-Strike 2 pro match clutch ace 1v3 1v4 1v5 round highlight",categories:["moment_clutch","moment_bestplay"]},
-      community_mix:{label:"Community Moments Mix",searchQuery:"Counter-Strike 2 community submitted gameplay funny fails insane plays comeback clips",categories:["moment_wtf","moment_fails","moment_bestplay","moment_comeback"]}
+      survival_audit:{label:"Survival & Punishment Audit",searchQuery:"Counter-Strike 2 CS2 mistake analysis overpeek punished peek low HP survival decision bad positioning failed clutch round consequence",categories:["moment_fails","moment_clutch","moment_comeback","moment_bestplay","moment_highlights"]},
+      player_moments:{label:"Pro Player Survival Decisions",searchQuery:"professional Counter-Strike 2 star player risky peek mistake clutch decision punished",categories:["moment_reactions","moment_bestplay","moment_clutch"]},
+      public_wtf:{label:"Public Match Survival Mistakes",searchQuery:"Counter-Strike 2 public matchmaking FACEIT pug bad peek overpeek unexpected mistake punished",categories:["moment_wtf","moment_fails"]},
+      tournaments:{label:"Tournament Decision Audits",searchQuery:"Counter-Strike 2 recent esports LAN tournament decisive round risky decision overpeek survival punishment",categories:["moment_highlights","moment_comeback","moment_bestplay","moment_clutch"]},
+      clutch_ace:{label:"Clutch Survival Decisions",searchQuery:"Counter-Strike 2 pro match clutch survival decision overpeek low HP punished 1v3 1v4",categories:["moment_clutch","moment_bestplay"]},
+      community_mix:{label:"Community Mistakes & Punishment",searchQuery:"Counter-Strike 2 community gameplay mistakes fails overpeek punished bad utility timing",categories:["moment_wtf","moment_fails","moment_bestplay","moment_comeback"]}
     };
     const selectedTheme=themeDefinitions[themeId]||themeDefinitions.player_moments;
     const selectedCategories=categories.filter(category=>selectedTheme.categories.includes(category.key));
