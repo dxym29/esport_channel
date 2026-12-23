@@ -19,7 +19,7 @@ function validateSurvivalAudit(value, durationSeconds) {
   if (timestampKeys.every(key => finiteNumber(audit[key]))) {
     if (audit.freeze_timestamp_sec < 0) errors.push("freeze_timestamp_sec must be >= 0");
     if (!(audit.freeze_timestamp_sec < audit.mistake_timestamp_sec)) errors.push("freeze must be before mistake");
-    if (!(audit.mistake_timestamp_sec <= audit.end_timestamp_sec)) errors.push("mistake must be at or before end");
+    if (!(audit.mistake_timestamp_sec < audit.end_timestamp_sec)) errors.push("mistake must be before the visible outcome end timestamp");
     if (finiteNumber(duration) && duration > 0 && audit.end_timestamp_sec > duration + 0.15) errors.push("end timestamp exceeds clip duration");
   }
   for (const key of ["survival_before_pct", "survival_after_pct"]) {
@@ -71,7 +71,7 @@ function buildSurvivalAuditPrompt({ clipId, title, durationSeconds, theme, frame
     "Return one JSON object with exactly these fields: is_cs2, mistake_visible, freeze_timestamp_sec, mistake_timestamp_sec, end_timestamp_sec, survival_before_pct, survival_after_pct, punishment_score, verdict_tag, mistake_reason, hud_uncertainty_reason, evidence, narration. Set is_cs2=true only when Counter-Strike 2 is unmistakably visible; otherwise set false and do not invent a case. Set mistake_visible=true only when a specific poor decision or mistake is directly visible; otherwise false and the clip must be rejected.",
     "narration must contain exactly three useful spoken Myanmar-language strings: hook, freeze_analysis, punishment. Use literary Burmese narration and use သည် endings where natural; do not over-repeat the same sentence ending. Use single quotes only for a directly evidenced quoted thought, and never invent internal thoughts or dialogue. Do not invent a player identity, weapon, HP, money, score, utility count, map callout or outcome.",
     "For a full long-form episode, make the three narration sections together about 90-120 spoken Burmese words per case (hook 15-25, freeze_analysis 45-60, punishment 30-40). Be specific and evidence-led, not repetitive. Dry-run previews may use the same full narration.",
-    "Timestamp rules: freeze_timestamp_sec must be shortly before the visible mistake; mistake_timestamp_sec is when the bad decision/action becomes visible; end_timestamp_sec includes the immediate consequence. All timestamps must be within 0.."+Number(durationSeconds||0)+" seconds and strictly ordered freeze < mistake <= end.",
+    "Timestamp rules: freeze_timestamp_sec must be shortly before the visible mistake; mistake_timestamp_sec is when the bad decision/action becomes visible; end_timestamp_sec must be later and include the immediate consequence. All timestamps must be within 0.."+Number(durationSeconds||0)+" seconds and strictly ordered freeze < mistake <= end.",
     "Survival percentages: only provide a number when the relevant HUD/evidence makes it directly readable and meaningful. If HP/economy/health state is illegible or the game state cannot support a probability estimate, use null and explain why in hud_uncertainty_reason. Do not guess or fabricate percentages.",
     "Punishment score is an editorial severity rating 0-100, not a measured game statistic. Use a consistent rubric: 0-19 negligible, 20-39 minor, 40-59 costly, 60-79 severe, 80-100 round/critical consequence. Explain the observable consequence.",
     "verdict_tag must be one of SURVIVED, PUNISHED, BARELY SURVIVED, NO ESCAPE, UNKNOWN. Use UNKNOWN if the consequence cannot be established from the sampled footage.",
