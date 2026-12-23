@@ -1535,7 +1535,7 @@ app.whenReady().then(() => {
       VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,category_key) DO UPDATE SET query_text=excluded.query_text,items_json=excluded.items_json,fetched_at=CURRENT_TIMESTAMP`);
     const results=[];let failed=0,cacheHits=0;
     for(const category of categories){
-      const saved=cached.get(id,category.key);
+      const saved=cached.get(id,category.key+"-public-v2");
       if(saved){try{const items=JSON.parse(saved.items_json||"[]");if(Array.isArray(items)){results.push(...items);cacheHits++;continue;}}catch{}}
       const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
       endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");
@@ -1559,7 +1559,7 @@ app.whenReady().then(() => {
         const byId=new Map();
         for(const item of [...ccItems,...allPublicItems])byId.set(item.video_id,item);
         const items=[...byId.values()];
-        saveCache.run(id,category.key,category.query,JSON.stringify(items));results.push(...items);
+        saveCache.run(id,category.key+"-public-v2",category.query+" [public-v2]",JSON.stringify(items));results.push(...items);
       }catch(error){
         failed++;console.warn("YouTube "+category.label+" discovery failed:",error.message);
         const stale=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=?").get(id,category.key);
