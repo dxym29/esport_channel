@@ -140,7 +140,7 @@ async function concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath
     if (fs.statSync(subtitlePath).size === 0) throw new Error("Survival subtitle file is empty: " + path.resolve(subtitlePath));
     // FFmpeg's subtitles filter parses Windows drive-letter colons separately.
     // Use a normalized absolute path with the drive colon escaped for the filter parser.
-    const subtitleName = path.resolve(subtitlePath).replace(/\\\\/g, "/").replace(/^([A-Za-z]):/, "$1\\\\:").replace(/'/g, "\\\\'");
+    const subtitleName = path.resolve(subtitlePath).replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1\\:").replace(/'/g, "\\'");
     args.push("-vf", "subtitles=filename='" + subtitleName + "':charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=1,MarginV=" + (Number(preset.subtitle_margin_v) || 58) + "'");
   }
   args.push("-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
