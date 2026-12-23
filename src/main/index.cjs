@@ -2063,6 +2063,7 @@ app.whenReady().then(() => {
     }
     if (!dryRun && audits.length < 8) throw new Error("8–12 မိနစ် Long-form အတွက် အနည်းဆုံး Survival case 8 ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ ရရှိပါတယ်။ 3-clip dry run အတွက် Dry Run ကို သုံးနိုင်ပါတယ်။");
     const casePaths = [];
+    const caseDurations = [];
     const allSubtitleCues = [];
     const caseAudioPaths = [];
     let subtitleCursor = 0;
@@ -2100,6 +2101,7 @@ app.whenReady().then(() => {
       const renderedCase = await renderSurvivalCase({ ffmpeg, clipPath: item.visual.file_path, audit: item.audit, narrationPath: caseAudio, audioDurationSeconds: caseDuration, outputPath: casePath, workDir: caseDir, preset });
       subtitleCursor += Math.max(caseDuration, Number(renderedCase.estimatedVideoSeconds) || 0);
       casePaths.push(casePath);
+      caseDurations.push(Number(renderedCase.estimatedVideoSeconds) || caseDuration);
       caseAudioPaths.push(caseAudio);
     }
     const subtitleSrt = allSubtitleCues.join("\n\n") + "\n";
@@ -2111,7 +2113,19 @@ app.whenReady().then(() => {
     fs.writeFileSync(subtitlePath, subtitleSrt, "utf8");
     const safeName = String(project.title || "CS2-Survival-Audit").replace(/[<>:"/\\|?*]+/g, "-").slice(0, 80);
     const outputPath = path.join(exportDir, safeName + (dryRun ? "-3-clip-dry-run.mp4" : "-survival-audit-longform.mp4"));
-    await concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath, preset });
+    const chapterLines = [";FFMETADATA1"];
+    let chapterCursorMs = 0;
+    for (let chapterIndex = 0; chapterIndex < audits.length; chapterIndex++) {
+      const chapterDurationMs = Math.max(1000, Math.round((caseDurations[chapterIndex] || 1) * 1000));
+      const chapterEndMs = chapterCursorMs + chapterDurationMs;
+      const chapterAudit = audits[chapterIndex].audit;
+      const chapterTitle = "Case " + String(chapterIndex + 1).padStart(2, "0") + " - " + chapterAudit.verdict_tag + " - Punishment " + chapterAudit.punishment_score + "/100";
+      chapterLines.push("[CHAPTER]", "TIMEBASE=1/1000", "START=" + chapterCursorMs, "END=" + chapterEndMs, "title=" + chapterTitle.replace(/[=;#\\\\]/g, " "));
+      chapterCursorMs = chapterEndMs;
+    }
+    const chapterMetadataPath = path.join(staging, "survival-chapters.ffmeta");
+    fs.writeFileSync(chapterMetadataPath, chapterLines.join("\\n") + "\\n", "utf8");
+    await concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath, chapterMetadataPath, preset });
     const longAudio = path.join(exportDir, safeName + "-survival-narration.wav");
     const longAudioList = path.join(staging, "long-audio.concat.txt");
     fs.writeFileSync(longAudioList, caseAudioPaths.map(file => "file '" + path.resolve(file).replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
