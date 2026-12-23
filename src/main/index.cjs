@@ -1685,7 +1685,7 @@ app.whenReady().then(() => {
       const item=analysisCandidates[index];
       let analysis=null;
       const cachedAnalysis=readAnalysis.get(item.video_id);
-      if(!analysis&&cachedAnalysis){try{analysis=JSON.parse(cachedAnalysis.analysis_json||"{}");analysisCacheHits++;}catch{}}
+      if(!analysis&&cachedAnalysis){try{const previous=JSON.parse(cachedAnalysis.analysis_json||"{}");if(previous.processing==="downloaded-file"){analysis=previous;analysisCacheHits++;}}catch{}}
       if(!analysis){
         const durationSeconds=Math.max(0,Number(item.duration_seconds||0));
         if(durationSeconds>0&&dailyVideoSeconds+durationSeconds>8*60*60){
