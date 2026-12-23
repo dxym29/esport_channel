@@ -1972,26 +1972,83 @@ app.whenReady().then(() => {
       if (!fs.existsSync(contactPath) || fs.statSync(contactPath).size < 1000) throw new Error("Could not extract keyframe contact sheet for " + visual.original_name);
       const imageData = fs.readFileSync(contactPath).toString("base64");
       const prompt = buildSurvivalAuditPrompt({ clipId, title: visual.original_name, durationSeconds: duration, theme: "CS2 Survival & Punishment Audit", frameCount: 6 });
+      const sourceSize = fs.statSync(visual.file_path).size;
+      if (sourceSize < 10000 || sourceSize > 500 * 1024 * 1024) throw new Error("Clip size is outside Gemini's 10 KB–500 MB analysis limit: " + visual.original_name);
+      const extension = path.extname(visual.file_path).toLowerCase();
+      const mimeType = extension === ".webm" ? "video/webm" : extension === ".mov" ? "video/quicktime" : extension === ".mkv" ? "video/x-matroska" : "video/mp4";
+      let uploadedName = "";
+      let uploadedUri = "";
       const failures = [];
       let accepted = null;
-      for (const model of geminiFallbackModels()) {
-        try {
-          const response = await geminiJsonRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: imageData } }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } })
+      try {
+        const started = await geminiJsonRequest("https://generativelanguage.googleapis.com/upload/v1beta/files", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey,
+            "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
+            "X-Goog-Upload-Header-Content-Length": String(sourceSize), "X-Goog-Upload-Header-Content-Type": mimeType },
+          body: JSON.stringify({ file: { display_name: "CS2-Survival-" + clipId.slice(0, 80) } })
+        });
+        if (started.status < 200 || started.status >= 300) throw new Error(started.data?.error?.message || ("Gemini upload start HTTP " + started.status));
+        const uploadUrl = String(started.headers["x-goog-upload-url"] || "");
+        if (!uploadUrl) throw new Error("Gemini Files API did not return a resumable upload URL.");
+        const uploaded = await new Promise((resolve, reject) => {
+          const req = https.request(uploadUrl, { method: "POST", headers: {
+            "Content-Length": String(sourceSize), "Content-Type": mimeType,
+            "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize"
+          }, timeout: 10 * 60 * 1000 }, response => {
+            const chunks = [];
+            response.on("data", chunk => chunks.push(chunk));
+            response.on("end", () => {
+              let data = {};
+              try { data = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch {}
+              if (response.statusCode < 200 || response.statusCode >= 300) return reject(new Error(data?.error?.message || ("Gemini file upload HTTP " + response.statusCode)));
+              resolve(data);
+            });
           });
-          if (response.status < 200 || response.status >= 300) throw new Error(response.data?.error?.message || ("Gemini HTTP " + response.status));
-          const raw = (response.data.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
-          if (!raw) throw new Error("Gemini returned an empty audit.");
-          const parsed = JSON.parse(raw.replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/, "").trim());
-          const checked = validateSurvivalAudit(parsed, duration);
-          if (!checked.valid) throw new Error("Invalid Survival Audit JSON: " + checked.errors.join("; "));
-          accepted = { model, ...checked.audit };
-          break;
-        } catch (error) {
-          failures.push(model + ": " + String(error.message || error).slice(0, 300));
-          if (/HTTP 401|HTTP 403|API key|permission|not authorized/i.test(String(error.message || error))) break;
+          req.on("timeout", () => req.destroy(new Error("Gemini video upload timed out.")));
+          req.on("error", reject);
+          fs.createReadStream(visual.file_path).on("error", reject).pipe(req);
+        });
+        uploadedName = String(uploaded.file?.name || uploaded.name || "");
+        uploadedUri = String(uploaded.file?.uri || uploaded.uri || "");
+        if (!uploadedName || !uploadedUri) throw new Error("Gemini Files API returned no uploaded video URI.");
+        let fileInfo = uploaded.file || uploaded;
+        for (let attempt = 0; String(fileInfo.state || "").toUpperCase() !== "ACTIVE"; attempt++) {
+          const state = String(fileInfo.state || "").toUpperCase();
+          if (state === "FAILED") throw new Error("Gemini could not process the uploaded gameplay clip.");
+          if (attempt >= 120) throw new Error("Gemini video processing exceeded the 10-minute wait limit.");
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          const polled = await geminiJsonRequest("https://generativelanguage.googleapis.com/v1beta/" + uploadedName, { headers: { "x-goog-api-key": apiKey } });
+          if (polled.status < 200 || polled.status >= 300) throw new Error(polled.data?.error?.message || ("Gemini file status HTTP " + polled.status));
+          fileInfo = polled.data.file || polled.data;
+        }
+        for (const model of geminiFallbackModels()) {
+          try {
+            const response = await geminiJsonRequest("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+              body: JSON.stringify({ contents: [{ parts: [
+                { fileData: { mimeType, fileUri: uploadedUri } },
+                { text: prompt },
+                { inline_data: { mime_type: "image/jpeg", data: imageData } }
+              ] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } })
+            });
+            if (response.status < 200 || response.status >= 300) throw new Error(response.data?.error?.message || ("Gemini HTTP " + response.status));
+            const raw = (response.data.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\\n").trim();
+            if (!raw) throw new Error("Gemini returned an empty audit.");
+            const parsed = JSON.parse(raw.replace(/^\\x60{3}(?:json)?\\s*/i, "").replace(/\\s*\\x60{3}$/, "").trim());
+            const checked = validateSurvivalAudit(parsed, duration);
+            if (!checked.valid) throw new Error("Invalid Survival Audit JSON: " + checked.errors.join("; "));
+            accepted = { model, ...checked.audit };
+            break;
+          } catch (error) {
+            failures.push(model + ": " + String(error.message || error).slice(0, 300));
+            if (/HTTP 401|HTTP 403|API key|permission|not authorized/i.test(String(error.message || error))) break;
+          }
+        }
+      } finally {
+        if (uploadedName) {
+          try { await geminiJsonRequest("https://generativelanguage.googleapis.com/v1beta/" + uploadedName, { method: "DELETE", headers: { "x-goog-api-key": apiKey } }); } catch {}
         }
       }
       if (!accepted) {
