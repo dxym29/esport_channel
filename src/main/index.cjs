@@ -1271,7 +1271,7 @@ app.whenReady().then(() => {
         if (seenDomains.has(domain)) continue;
         seenDomains.add(domain);
         const metadataOnly=/YouTube video metadata only/i.test(String(row.article_fetch_error||""));
-        const videoAnalyzed=/YouTube video analyzed by Gemini/i.test(String(row.article_fetch_error||""));
+        const videoAnalyzed=/analyzed by Gemini/i.test(String(row.article_fetch_error||""));
         sourceMaterial.push({
           source_name:row.source_name || domain,
           article_title:row.article_title || row.title || story.title,
@@ -1679,9 +1679,10 @@ app.whenReady().then(() => {
     const saveAnalysis=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,duration_seconds,analyzed_at,updated_at) VALUES(?,?,?,'completed',?,'',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET video_url=excluded.video_url,model=excluded.model,status='completed',analysis_json=excluded.analysis_json,error='',duration_seconds=excluded.duration_seconds,analyzed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP");
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
     const preferredVideoCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube");
-    const analysisCandidates=(preferredVideoCandidates.length?preferredVideoCandidates:unique.filter(item=>item.platform==="Twitch")).slice(0,1);
+    const analysisCandidates=[...preferredVideoCandidates.slice(0,1),...unique.filter(item=>item.platform==="Twitch").slice(0,1)];
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
+      if(index>0&&unique.some(candidate=>candidate.analysis?.processing==="downloaded-file"&&candidate.analysis.is_cs2===true&&candidate.analysis.theme_match===true&&Array.isArray(candidate.analysis.moments)&&candidate.analysis.moments.length>0))break;
       const item=analysisCandidates[index];
       let analysis=null;
       const cachedAnalysis=readAnalysis.get(item.video_id);
@@ -1723,7 +1724,7 @@ app.whenReady().then(() => {
       const name=platform==="Twitch"?"Twitch CS2 Public Clips":platform==="Reddit"?"Reddit CS2 Community Clips":sourceName;
       const url=platform==="Twitch"?"https://www.twitch.tv/":platform==="Reddit"?"https://www.reddit.com/":"https://www.youtube.com/";
       let row=db.prepare("SELECT id FROM sources WHERE name=? AND url=? LIMIT 1").get(name,url);
-      if(!row){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(name,"Video Discovery",url,platform==="Twitch"?"Public Twitch CS2 clips; metadata matching only, human review required.":platform==="Reddit"?"Reddit public CS2-hosted clips; title matching only, human review required.":"YouTube public video metadata and Gemini video analysis; human review required.");row={id:Number(inserted.lastInsertRowid)};}
+      if(!row){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(name,"Video Discovery",url,platform==="Twitch"?"Public Twitch CS2 clips; downloaded full-video Gemini analysis when used; human review required.":platform==="Reddit"?"Reddit public CS2-hosted clips; metadata discovery only, human review required.":"YouTube theme-matched videos downloaded and analyzed with Gemini; human review required.");row={id:Number(inserted.lastInsertRowid)};}
       return {id:Number(row.id),name};
     };
     const findCandidate=db.prepare("SELECT id FROM story_candidates WHERE canonical_url=?");
