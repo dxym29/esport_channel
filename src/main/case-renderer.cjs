@@ -8,14 +8,16 @@ function run(executable, args, timeoutMs = 60 * 60 * 1000) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { windowsHide: true });
     let stderr = "";
+    let stdout = "";
     const timer = setTimeout(() => { child.kill(); finish(new Error("FFmpeg case render timed out.")); }, timeoutMs);
     let settled = false;
     function finish(error) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      error ? reject(error) : resolve();
+      error ? reject(error) : resolve({ stdout: stdout.trim(), stderr: stderr.trim() });
     }
+    child.stdout.on("data", chunk => { stdout = (stdout + chunk.toString()).slice(-8000); });
     child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-8000); });
     child.on("error", error => finish(error));
     child.on("close", code => code === 0 ? finish() : finish(new Error("FFmpeg failed: " + (stderr || "exit " + code))));
@@ -91,6 +93,12 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
   const audioDuration = Math.max(0, Number(audioDurationSeconds) || 0);
   const cardDuration = Math.max(cardMinimum, audioDuration - preDuration - hold - postDuration / slow);
   const videoDuration = preDuration + hold + postDuration / slow + cardDuration;
+  const ffprobe = path.isAbsolute(ffmpeg) ? path.join(path.dirname(ffmpeg), process.platform === "win32" ? "ffprobe.exe" : "ffprobe") : (process.platform === "win32" ? "ffprobe.exe" : "ffprobe");
+  const audioProbe = await run(ffprobe, ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", clipPath], 15000).catch(() => ({ stdout: "" }));
+  const hasSourceAudio = Boolean(String(audioProbe.stdout || "").trim());
+  const audioFilter = hasSourceAudio
+    ? "[0:a]aresample=48000,volume=0.10[game];[3:a]aresample=48000,volume=1.0[narr];[4:a]volume=0.06,adelay=" + Math.round((preDuration + hold + postDuration / slow) * 1000) + "|0[sfx];[narr][game][sfx]amix=inputs=3:duration=first:dropout_transition=0,alimiter=limit=0.95,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]"
+    : "[3:a]aresample=48000,volume=1.0[narr];[4:a]volume=0.06,adelay=" + Math.round((preDuration + hold + postDuration / slow) * 1000) + "|0[sfx];[narr][sfx]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]";
   const args = [
     "-hide_banner", "-y", "-i", clipPath,
     "-loop", "1", "-framerate", String(Number(preset.fps) || 30), "-t", String(hold), "-i", freezePath,
@@ -107,7 +115,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
     "[2:v]drawtext=font='Arial':text='" + quoteDrawtext(punishment) + "':fontcolor=white:fontsize=48:x=(w-text_w)/2:y=h*0.38," +
       "drawtext=font='Arial':text='" + quoteDrawtext(verdict) + "':fontcolor=yellow:fontsize=64:x=(w-text_w)/2:y=h*0.52[card];" +
     "[pre][hold][post][card]concat=n=4:v=1:a=0,format=yuv420p,tpad=stop_mode=clone:stop_duration=0.5,trim=duration=" + videoDuration.toFixed(3) + "[v];" +
-    "[3:a]aresample=48000,volume=1.0[narr];[4:a]volume=0.07,adelay=" + Math.round((preDuration + hold + postDuration / slow) * 1000) + "|0[sfx];[narr][sfx]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]",
+    audioFilter,
     "-map", "[v]", "-map", "[a]", "-t", String(Math.max(videoDuration, 1)),
     "-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
     "-threads", String(Math.max(1, Math.min(4, Number(preset.threads) || 4))),
