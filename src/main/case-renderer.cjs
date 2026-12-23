@@ -78,6 +78,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
     "-loop", "1", "-framerate", String(Number(preset.fps) || 30), "-t", String(hold), "-i", freezePath,
     "-f", "lavfi", "-t", String(cardDuration), "-i", "color=c=0x101722:s=" + width + "x" + height + ":r=" + (Number(preset.fps) || 30),
     "-i", narrationPath,
+    "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=0.28",
     "-filter_complex",
     "[0:v]trim=start=0:end=" + preDuration.toFixed(3) + ",setpts=PTS-STARTPTS," + base + "[pre];" +
     "[1:v]trim=duration=" + hold.toFixed(3) + ",setpts=PTS-STARTPTS," + base +
@@ -88,7 +89,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
     "[2:v]drawtext=font='Arial':text='" + quoteDrawtext(punishment) + "':fontcolor=white:fontsize=48:x=(w-text_w)/2:y=h*0.38," +
       "drawtext=font='Arial':text='" + quoteDrawtext(verdict) + "':fontcolor=yellow:fontsize=64:x=(w-text_w)/2:y=h*0.52[card];" +
     "[pre][hold][post][card]concat=n=4:v=1:a=0,format=yuv420p,tpad=stop_mode=clone:stop_duration=0.5,trim=duration=" + videoDuration.toFixed(3) + "[v];" +
-    "[3:a]aresample=48000,volume=1.0,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]",
+    "[3:a]aresample=48000,volume=1.0[narr];[4:a]volume=0.07,adelay=" + Math.round((preDuration + hold + postDuration / slow) * 1000) + "|0[sfx];[narr][sfx]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.95,apad,atrim=duration=" + videoDuration.toFixed(3) + "[a]",
     "-map", "[v]", "-map", "[a]", "-t", String(Math.max(videoDuration, 1)),
     "-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
     "-threads", String(Math.max(1, Math.min(4, Number(preset.threads) || 4))),
