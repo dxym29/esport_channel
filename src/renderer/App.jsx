@@ -308,7 +308,7 @@ export default function App() {
       if(count < needed) throw new Error("Survival Audit အတွက် real gameplay clips " + needed + " ခုလိုပါတယ်။ လက်ရှိ " + count + " ခုသာ ရှိပါတယ်။ Source search result ကို စစ်ပြီး ထပ်ရှာပါ။");
       setVideoSourceMessage("Source discovery ပြီးပါပြီ · YouTube " + Number(discovery.youtube_found || 0) + " · Twitch " + Number(discovery.twitch_found || 0) + " · Reddit " + Number(discovery.reddit_found || 0) + " · Downloaded " + Number(discovery.clips_downloaded || 0) + " · Reused " + Number(discovery.clips_reused || 0));
       setAutoProduceMessage("Gemini Vision က clip တစ်ခုချင်းစီရဲ့ timestamp / survival evidence / punishment ကို စစ်နေသည်…");
-      const result = await window.studio.produceSurvivalAudit({projectId:selectedProject.id,dryRun,clipLimit:dryRun ? 3 : 12,voice:narrationVoice,presetId:survivalPreset});
+      const result = await window.studio.produceSurvivalAudit({projectId:selectedProject.id,dryRun,clipLimit:dryRun ? 5 : 12,voice:narrationVoice,presetId:survivalPreset});
       setProjectScript(result.script_text || "");
       setNarrationPath(result.audio_path || "");
       setSubtitleSrt(result.subtitle_srt || "");
