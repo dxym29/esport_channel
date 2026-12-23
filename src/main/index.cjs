@@ -2058,13 +2058,14 @@ app.whenReady().then(() => {
         const message = "Gemini Vision audit failed for " + visual.original_name + ": " + failures.join(" | ").slice(0, 1000);
         db.prepare("INSERT INTO survival_clip_audits(project_id,clip_id,source_path,source_fingerprint,status,audit_json,error,updated_at) VALUES(?,?,?,?, 'failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,clip_id) DO UPDATE SET source_path=excluded.source_path,source_fingerprint=excluded.source_fingerprint,status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP")
           .run(projectId, clipId, visual.file_path, fingerprint, message);
-        throw new Error(message);
+        emitMomentProgress(projectId, { status: "survival_audit_skipped", index: index + 1, total: selected.length, title: visual.original_name, message: "Clip မှာ အတည်ပြုနိုင်တဲ့ case မတွေ့လို့ ကျော်လိုက်သည်။" });
+        continue;
       }
       db.prepare("INSERT INTO survival_clip_audits(project_id,clip_id,source_path,source_fingerprint,status,audit_json,error,updated_at) VALUES(?,?,?,?, 'complete',?,'',CURRENT_TIMESTAMP) ON CONFLICT(project_id,clip_id) DO UPDATE SET source_path=excluded.source_path,source_fingerprint=excluded.source_fingerprint,status='complete',audit_json=excluded.audit_json,error='',updated_at=CURRENT_TIMESTAMP")
         .run(projectId, clipId, visual.file_path, fingerprint, JSON.stringify(accepted));
       audits.push({ visual, clipId, duration, audit: accepted, cached: false });
     }
-    if (!dryRun && audits.length < 8) throw new Error("8–12 မိနစ် Long-form အတွက် အနည်းဆုံး Survival case 8 ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ ရရှိပါတယ်။ 3-clip dry run အတွက် Dry Run ကို သုံးနိုင်ပါတယ်။");
+    if (audits.length < (dryRun ? 3 : 8)) throw new Error((dryRun ? "3-clip dry run" : "8–12 minute long-form") + " အတွက် အတည်ပြုနိုင်တဲ့ Survival case " + (dryRun ? 3 : 8) + " ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ အောင်မြင်ပါတယ်။ Failed clip များကို cache မလုပ်ထားလို့ ပြန်စမ်းနိုင်ပါတယ်။");
     const casePaths = [];
     const caseDurations = [];
     const allSubtitleCues = [];
