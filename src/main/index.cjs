@@ -2032,7 +2032,7 @@ app.whenReady().then(() => {
         return "[" + index + ":v]" + filters + "[v" + index + "]";
       });
       filterParts.push(visuals.map((visual, index) => "[v" + index + "]").join("") + "concat=n=" + visuals.length + ":v=1:a=0[base]");
-      const subtitleFilterPath=subtitleFile.replace(/\\/g,"/").replace(/^([A-Za-z]):/,"$1\\\\:").replace(/'/g,"\\\\'");
+      const subtitleFilterPath=subtitleFile.replace(/\\/g,"/").replace(/^([A-Za-z]):/,"$1\\:").replace(/'/g,"\\'");
       filterParts.push("[base]subtitles=filename='"+subtitleFilterPath+"':charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=1,MarginV=48'[vout]");
       args.push("-filter_complex", filterParts.join(";"), "-map", "[vout]", "-map", visuals.length + ":a:0", "-shortest",
         "-c:v", "libx264", "-preset", "veryfast", "-threads", "4", "-crf", "24", "-pix_fmt", "yuv420p",
