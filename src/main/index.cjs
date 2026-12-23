@@ -1717,13 +1717,13 @@ app.whenReady().then(() => {
     const apiKey=String(process.env.YOUTUBE_API_KEY||"").trim();
     const twitchConfigured=Boolean(String(process.env.TWITCH_CLIENT_ID||"").trim()&&String(process.env.TWITCH_CLIENT_SECRET||"").trim());
     const categories=[
-      {key:"moment_clutch",label:"Clutch Survival Decisions",kind:"Survival Case",query:"CS2 Counter-Strike 2 clutch survival decision mistake overpeek isolated player punished round"},
-      {key:"moment_bestplay",label:"High-Risk Plays & Punishment",kind:"Survival Case",query:"CS2 Counter-Strike 2 high risk aggressive peek punished bad positioning exposed player"},
-      {key:"moment_comeback",label:"Round-Swinging Decisions",kind:"Survival Case",query:"CS2 Counter-Strike 2 critical round decision mistake lost advantage comeback throw"},
-      {key:"moment_wtf",label:"Unexpected Survival Moments",kind:"Community Case",query:"CS2 Counter-Strike 2 public matchmaking unexpected survival mistake bizarre decision"},
-      {key:"moment_fails",label:"Mistakes & Punished Peeks",kind:"Survival Case",query:"CS2 Counter-Strike 2 overpeek whiff bad utility timing punished mistake low HP"},
+      {key:"moment_clutch",label:"Clutch Survival Decisions",kind:"Survival Case",query:"CS2 1v5 fail OR clutch choke OR lost clutch OR throw"},
+      {key:"moment_bestplay",label:"High-Risk Plays & Punishment",kind:"Survival Case",query:"CS2 biggest whiff OR overpeek OR bad peek OR misplay OR punished"},
+      {key:"moment_comeback",label:"Round-Swinging Decisions",kind:"Survival Case",query:"CS2 overtime choke OR threw the lead OR lost advantage OR round throw"},
+      {key:"moment_wtf",label:"Unexpected Survival Moments",kind:"Community Case",query:"CS2 teamkill OR silver moments OR cringe OR stupid fail OR bad decision"},
+      {key:"moment_fails",label:"Mistakes & Punished Peeks",kind:"Survival Case",query:"CS2 throw OR biggest whiff OR teamkill OR bad utility OR economy mistake"},
       {key:"moment_reactions",label:"Player Reactions to Mistakes",kind:"Player Case",query:"CS2 Counter-Strike 2 pro player reaction after costly mistake lost round interview"},
-      {key:"moment_highlights",label:"Tournament Decision Audits",kind:"Survival Case",query:"CS2 Counter-Strike 2 tournament decisive round risky decision overpeek punished clutch"}
+      {key:"moment_highlights",label:"Tournament Decision Audits",kind:"Survival Case",query:"CS2 pro match throw OR overtime choke OR missed easy shot OR costly mistake"}
     ];
     const themeDefinitions={
       survival_audit:{label:"Survival & Punishment Audit",searchQuery:"Counter-Strike 2 CS2 mistake analysis overpeek punished peek low HP survival decision bad positioning failed clutch round consequence",categories:["moment_fails","moment_clutch","moment_comeback","moment_bestplay","moment_highlights"]},
@@ -1735,7 +1735,7 @@ app.whenReady().then(() => {
     };
     const selectedTheme=themeDefinitions[themeId]||themeDefinitions.player_moments;
     const selectedCategories=categories.filter(category=>selectedTheme.categories.includes(category.key));
-    const themeCacheKey=(category)=>category.key+"-"+themeId+"-public-v3";
+    const themeCacheKey=(category)=>category.key+"-"+themeId+(themeId==="survival_audit"?"-fail-signal-v4":"-public-v3");
     const cached=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=? AND datetime(fetched_at)>datetime('now','-12 hours')");
     const saveCache=db.prepare(`INSERT INTO project_video_discovery_cache(project_id,category_key,query_text,items_json,fetched_at)
       VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,category_key) DO UPDATE SET query_text=excluded.query_text,items_json=excluded.items_json,fetched_at=CURRENT_TIMESTAMP`);
@@ -1746,8 +1746,8 @@ app.whenReady().then(() => {
       if(saved){try{const items=JSON.parse(saved.items_json||"[]");if(Array.isArray(items)){results.push(...items);cacheHits++;continue;}}catch{}}
       const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
       endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");
-      endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","10");
-      endpoint.searchParams.set("order","relevance");endpoint.searchParams.set("publishedAfter",new Date(Date.now()-180*24*60*60*1000).toISOString());
+      endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults",themeId==="survival_audit"?"25":"10");
+      endpoint.searchParams.set("order",themeId==="survival_audit"?"date":"relevance");if(themeId!=="survival_audit")endpoint.searchParams.set("publishedAfter",new Date(Date.now()-180*24*60*60*1000).toISOString());
       endpoint.searchParams.set("relevanceLanguage","en");endpoint.searchParams.set("q",category.query+" "+selectedTheme.searchQuery);endpoint.searchParams.set("key",apiKey);
       try{
         const fetchSearch=async creativeCommonOnly=>{
