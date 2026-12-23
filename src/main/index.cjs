@@ -1523,7 +1523,6 @@ app.whenReady().then(() => {
     if(!Number.isSafeInteger(id)||id<1||!db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
     const apiKey=String(process.env.YOUTUBE_API_KEY||"").trim();
     const twitchConfigured=Boolean(String(process.env.TWITCH_CLIENT_ID||"").trim()&&String(process.env.TWITCH_CLIENT_SECRET||"").trim());
-    if(!apiKey&&!twitchConfigured) throw new Error("YouTube သို့မဟုတ် Twitch source credentials မရှိသေးပါ။ Project .env ကို စစ်ပါ။");
     const categories=[
       {key:"moment_clutch",label:"Clutch & Ace",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 insane clutch 1v3 1v4 1v5 ace pro match"},
       {key:"moment_bestplay",label:"Best Plays & Multi-kills",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 best plays insane multi kill highlight pro"},
