@@ -311,7 +311,7 @@ export default function App() {
       setRenderPath(result.output_path || "");
       setQcApproved(false);
       setQcChecks({facts:false,narration:false,subtitles:false,visuals:false,rights:false,full_playback:false});
-      setRenderMessage((dryRun ? "3-clip dry run" : "Survival Audit render") + " ပြီးပါပြီ · " + Number(result.case_count || 0) + " cases · " + Math.round(Number(result.duration_seconds || 0)) + " seconds · cached " + Number(result.cached_cases || 0) + " cases.");
+      setRenderMessage((dryRun ? "3-clip dry run" : "Survival Audit render") + " ပြီးပါပြီ · " + Number(result.case_count || 0) + " cases · " + Math.round(Number(result.duration_seconds || 0)) + " seconds · cached " + Number(result.cached_cases || 0) + " cases · " + (result.audit_summary || []).map(item => item.clip_id + ": " + item.punishment_score + "/100 " + item.verdict_tag + " · survival " + (item.survival_before_pct == null ? "UNKNOWN" : item.survival_before_pct + "%") + " → " + (item.survival_after_pct == null ? "UNKNOWN" : item.survival_after_pct + "%")).join(" | "));
       setAutoProduceMessage("ပြီးပါပြီ။ Freeze frame၊ Survival meter၊ mistake playback၊ Punishment Score နှင့် verdict ပါဝင်သည်။ မူရင်း footage၊ HUD၊ narration၊ subtitle၊ source rights ကို လူကိုယ်တိုင် QC စစ်ပြီးမှ upload လုပ်ပါ။");
     } catch(err) {
       setAutoProduceFailedStage("survival");
