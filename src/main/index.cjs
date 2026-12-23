@@ -1934,10 +1934,12 @@ app.whenReady().then(() => {
     const presetFile = path.join(app.getAppPath(), "config", "survival-render-presets.json");
     let presetConfig = { default: {} };
     try { presetConfig = JSON.parse(fs.readFileSync(presetFile, "utf8")); } catch (error) { console.warn("Survival render presets unavailable; using safe defaults:", error.message); }
-    const preset = { ...(presetConfig.default || {}) };
+    const presetId = String(payload?.presetId || "clean_gameplay");
+    const preset = { ...(presetConfig.default || {}), ...((presetConfig.presets || {})[presetId] || {}) };
     const glossaryFile = path.join(app.getAppPath(), "glossary.json");
     let glossary = [];
     try { glossary = JSON.parse(fs.readFileSync(glossaryFile, "utf8")).terms || []; } catch (error) { console.warn("CS2 glossary unavailable:", error.message); }
+    const glossaryHash = crypto.createHash("sha256").update(JSON.stringify(glossary)).digest("hex").slice(0, 16);
     const modelDir = path.resolve(process.env.NARA_MODEL_DIR || path.join(app.getPath("userData"), "models", "nara-mini-v1"));
     const synthScript = path.join(modelDir, "synthesize.py");
     if (!fs.existsSync(synthScript)) throw new Error("Nara Mini model files not found: " + modelDir);
@@ -1966,7 +1968,7 @@ app.whenReady().then(() => {
       if (!duration || duration < 2) throw new Error("Clip duration ကို ffprobe နဲ့ မဖတ်နိုင်ပါ: " + visual.original_name);
       const contactPath = path.join(staging, clipId + "-contact.jpg");
       const fps = (6 / duration).toFixed(8);
-      await runChildProcess(ffmpeg, ["-hide_banner","-y","-i",visual.file_path,"-vf","fps=" + fps + ",scale=480:-1,drawtext=text='%{pts\\:hms}':x=8:y=8:fontsize=20:fontcolor=yellow:box=1:boxcolor=black@0.7,tile=3x2","-frames:v","1",contactPath], { timeoutMs: 120000 });
+      await runChildProcess(ffmpeg, ["-hide_banner","-y","-i",visual.file_path,"-vf","fps=" + fps + ",scale=480:-1,drawtext=font='Arial':text='%{pts\\:hms}':x=8:y=8:fontsize=20:fontcolor=yellow:box=1:boxcolor=black@0.7,tile=3x2","-frames:v","1",contactPath], { timeoutMs: 120000 });
       if (!fs.existsSync(contactPath) || fs.statSync(contactPath).size < 1000) throw new Error("Could not extract keyframe contact sheet for " + visual.original_name);
       const imageData = fs.readFileSync(contactPath).toString("base64");
       const prompt = buildSurvivalAuditPrompt({ clipId, title: visual.original_name, durationSeconds: duration, theme: "CS2 Survival & Punishment Audit", frameCount: 6 });
@@ -2016,7 +2018,7 @@ app.whenReady().then(() => {
       const partDurations = [];
       for (let partIndex = 0; partIndex < sections.length; partIndex++) {
         const section = sections[partIndex];
-        const digest = crypto.createHash("sha256").update([section, voice, "glossary-v1"].join("|")).digest("hex").slice(0, 24);
+        const digest = crypto.createHash("sha256").update([section, voice, glossaryHash].join("|")).digest("hex").slice(0, 24);
         const wavPath = path.join(caseDir, digest + ".wav");
         if (!fs.existsSync(wavPath) || fs.statSync(wavPath).size < 1000) {
           await runPython([synthScript, "--voice", voice, "--text", section, "--output", wavPath, "--threads", String(Math.max(1, Math.min(4, Number(process.env.NARA_CPU_THREADS) || 4)))], "Nara " + item.clipId + " segment " + (partIndex + 1));
