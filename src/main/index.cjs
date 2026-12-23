@@ -2115,7 +2115,8 @@ app.whenReady().then(() => {
       }
       const caseDuration = partDurations.reduce((sum, value) => sum + value, 0);
       const sourceStat = fs.statSync(item.visual.file_path);
-      const renderSignature = crypto.createHash("sha256").update(JSON.stringify({ source: item.visual.file_path, size: sourceStat.size, mtime: sourceStat.mtimeMs, audit: item.audit, preset, voice })).digest("hex").slice(0, 12);
+      const audioStat = fs.statSync(caseAudio);
+      const renderSignature = crypto.createHash("sha256").update(JSON.stringify({ source: item.visual.file_path, size: sourceStat.size, mtime: sourceStat.mtimeMs, audioSize: audioStat.size, audioMtime: audioStat.mtimeMs, audit: item.audit, preset, voice })).digest("hex").slice(0, 12);
       const casePath = path.join(exportDir, "case-" + String(index + 1).padStart(2, "0") + "-" + item.clipId + "-" + renderSignature + ".mp4");
       emitMomentProgress(projectId, { status: "survival_render", index: index + 1, total: audits.length, title: item.visual.original_name, message: "Freeze frame / survival meter / punishment card ကို CPU render လုပ်နေသည်…" });
       let renderedCase;
