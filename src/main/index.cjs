@@ -1924,8 +1924,9 @@ app.whenReady().then(() => {
     const ffmpegCheck = await runChildProcess(ffmpeg, ["-hide_banner","-version"], { timeoutMs: 15000 });
     const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND media_type='video' ORDER BY sort_order,id").all(projectId)
       .filter(row => fs.existsSync(row.file_path) && !String(row.original_name || "").startsWith("GAMEPLAY-BROLL-"));
-    if (visuals.length < clipLimit) throw new Error("Survival Audit အတွက် real video clip " + clipLimit + " ခု လိုအပ်ပါတယ်။ လက်ရှိ " + visuals.length + " ခုသာ ရှိပါတယ်။ Source Discovery ကို အရင် run ပါ။");
-    const selected = visuals.slice(0, clipLimit);
+    const minimumClips = dryRun ? clipLimit : 8;
+    if (visuals.length < minimumClips) throw new Error("Survival Audit အတွက် real video clip " + minimumClips + " ခု လိုအပ်ပါတယ်။ လက်ရှိ " + visuals.length + " ခုသာ ရှိပါတယ်။ Source Discovery ကို အရင် run ပါ။");
+    const selected = visuals.slice(0, Math.min(clipLimit, visuals.length));
     const staging = path.join(app.getPath("userData"), "media", "survival-audit", "project-" + projectId);
     const exportDir = path.join(app.getPath("userData"), "exports", "project-" + projectId, "survival-audit");
     fs.mkdirSync(staging, { recursive: true });
