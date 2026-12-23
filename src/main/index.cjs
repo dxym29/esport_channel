@@ -2186,7 +2186,7 @@ app.whenReady().then(() => {
       audits.push({ visual, clipId, duration, audit: accepted, cached: false });
       if (audits.length >= targetAudits) break;
     }
-    if (audits.length < (dryRun ? 3 : 8)) throw new Error((dryRun ? "3-clip dry run" : "6–8-case long-form") + " အတွက် အတည်ပြုနိုင်တဲ့ Survival case " + (dryRun ? 3 : 6) + " ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ အောင်မြင်ပါတယ်။ Failed clip များကို cache မလုပ်ထားလို့ ပြန်စမ်းနိုင်ပါတယ်။");
+    if (audits.length < (dryRun ? 3 : 6)) throw new Error((dryRun ? "3-clip dry run" : "6–8-case long-form") + " အတွက် အတည်ပြုနိုင်တဲ့ Survival case " + (dryRun ? 3 : 6) + " ခုလိုအပ်ပါတယ်။ ယခု " + audits.length + " ခုသာ အောင်မြင်ပါတယ်။ Failed clip များကို cache မလုပ်ထားလို့ ပြန်စမ်းနိုင်ပါတယ်။");
     const casePaths = [];
     const caseDurations = [];
     const allSubtitleCues = [];
