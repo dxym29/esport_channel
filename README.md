@@ -123,7 +123,7 @@ The moment discovery pipeline currently searches two public-video platforms:
 
 Candidates are ranked by an editorial heuristic, not verified as facts. The top selected moment clips are downloaded with third-party `yt-dlp` and cut/remuxed by FFmpeg into the project's real media timeline. Current per-run limits are six clips / 120 seconds total, with each selected segment between 6 and 30 seconds. Publicly accessible media may be downloaded regardless of the platform's license label for private editorial review; the app never claims that a source is copyright-cleared. Every downloaded source is marked **Not reviewed — human copyright QC required**. Do not upload until the actual source, reuse permissions, visual content, and attribution have been checked.
 
-`yt-dlp` is detected from `YTDLP_PATH`, PATH, or Python and can be auto-installed by the app. FFmpeg performs section cutting and MP4 remuxing. This does not bypass private, DRM-protected, subscription-only, or other access-controlled content. YouTube and Twitch API credentials are used for discovery; they do not grant rights to reuse media.
+`yt-dlp` is detected from `YTDLP_PATH`, PATH, or Python and can be auto-installed by the app. FFmpeg performs section cutting and MP4 remuxing. This does not bypass private, DRM-protected, subscription-only, or other access-controlled content. YouTube and Twitch API credentials are used for discovery; Reddit public JSON search currently requires no app credentials. These credentials do not grant rights to reuse media.
 
 ### Twitch setup
 
