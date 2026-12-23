@@ -78,7 +78,7 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
   const mistakeAt = Math.max(freezeAt + 0.1, Number(audit.mistake_timestamp_sec));
   const endAt = Math.max(mistakeAt + 0.1, Number(audit.end_timestamp_sec));
   const hold = Math.max(1.5, Math.min(6, Number(preset.freeze_card_seconds) || 2.8));
-  const slow = Math.max(0.25, Math.min(1, Number(preset.slow_motion_factor) || 0.5));
+  const slow = preset.slow_motion_enabled === false ? 1 : Math.max(0.25, Math.min(1, Number(preset.slow_motion_factor) || 0.5));
   const base = videoBaseFilter(preset);
   const width = Number(preset.width) || 1920;
   const height = Number(preset.height) || 1080;
