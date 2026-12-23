@@ -50,6 +50,24 @@ function videoBaseFilter(preset) {
   return filters;
 }
 
+async function renderSurvivalIntro({ ffmpeg, outputPath, preset = {} }) {
+  const width = Number(preset.width) || 1920;
+  const height = Number(preset.height) || 1080;
+  const fps = Number(preset.fps) || 30;
+  const args = [
+    "-hide_banner", "-y",
+    "-f", "lavfi", "-i", "color=c=0x101722:s=" + width + "x" + height + ":r=" + fps + ":d=4",
+    "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000:d=4",
+    "-vf", "drawtext=font='Arial':text='CS2 SURVIVAL AUDIT':fontcolor=white:fontsize=72:x=(w-text_w)/2:y=h*0.38,drawtext=font='Arial':text='EVERY DECISION HAS A COST':fontcolor=yellow:fontsize=36:x=(w-text_w)/2:y=h*0.53",
+    "-t", "4", "-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
+    "-threads", String(Math.max(1, Math.min(4, Number(preset.threads) || 4))), "-pix_fmt", "yuv420p",
+    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-map_metadata", "-1", outputPath
+  ];
+  await run(ffmpeg, args, 120000);
+  if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 20000) throw new Error("Could not render the Survival Audit cold open.");
+  return outputPath;
+}
+
 async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audioDurationSeconds = 0, outputPath, workDir, preset = {} }) {
   if (!fs.existsSync(clipPath) || !fs.existsSync(narrationPath)) throw new Error("Case media or narration file is missing.");
   fs.mkdirSync(workDir, { recursive: true });
@@ -120,4 +138,4 @@ async function concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath
   return outputPath;
 }
 
-module.exports = { renderSurvivalCase, concatSurvivalCases };
+module.exports = { renderSurvivalIntro, renderSurvivalCase, concatSurvivalCases };
