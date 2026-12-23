@@ -1967,6 +1967,24 @@ app.whenReady().then(() => {
           fixedDuration=visuals.reduce((sum,visual)=>sum+Math.max(0,Number(visual.duration_seconds||0)),0);
         }
       }
+      // Auto Produce fits generated media to narration; manual timeline renders remain strict.
+      if (payload?.autoSave === true && autoCount === 0 && visuals.length && Math.abs(fixedDuration - duration) > 0.05) {
+        if (fixedDuration < duration) {
+          const last = visuals[visuals.length - 1];
+          const adjusted = Math.max(0.1, Number(last.duration_seconds || 0)) + (duration - fixedDuration);
+          last.duration_seconds = adjusted;
+          db.prepare("UPDATE project_visuals SET duration_seconds=? WHERE id=? AND project_id=?").run(adjusted, last.id, projectId);
+        } else {
+          if (duration < visuals.length * 0.1) throw new Error("Narration is too short for the number of generated timeline items.");
+          const scale = duration / fixedDuration;
+          for (const visual of visuals) {
+            const adjusted = Math.max(0.1, Number(visual.duration_seconds || 0) * scale);
+            visual.duration_seconds = adjusted;
+            db.prepare("UPDATE project_visuals SET duration_seconds=? WHERE id=? AND project_id=?").run(adjusted, visual.id, projectId);
+          }
+        }
+        fixedDuration = visuals.reduce((sum, visual) => sum + Math.max(0, Number(visual.duration_seconds || 0)), 0);
+      }
       if (fixedDuration > duration + 0.05) throw new Error("Custom timeline durations exceed the narration length. Shorten clips or use Auto duration.");
       if (autoCount === 0 && Math.abs(fixedDuration - duration) > 0.05) throw new Error("All timeline items have custom durations. Their total must match the narration length, or set one or more items to Auto.");
       if (autoCount > 0 && fixedDuration >= duration - 0.05) throw new Error("Custom durations leave no time for the remaining Auto timeline items.");
