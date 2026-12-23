@@ -133,15 +133,23 @@ async function requestGeminiJson(prompt) {
   const failures = [];
   for (let index = 0; index < models.length; index++) {
     const model = models[index];
-    try {
-      const result = await requestGeminiJsonWithModel(prompt, model);
-      return { ...result, _model_used: model, _fallback_attempts: index };
-    } catch (error) {
-      failures.push(model + ": " + String(error.message || error));
-      if (!isRetryableGeminiError(error) || index === models.length - 1) {
-        throw new Error("Gemini model chain stopped at " + model + ". " + String(error.message || error) +
-          (failures.length > 1 ? "\nFallback history: " + failures.slice(0, -1).join(" | ") : ""));
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const result = await requestGeminiJsonWithModel(prompt, model);
+        return { ...result, _model_used: model, _fallback_attempts: index, _model_retries: attempt };
+      } catch (error) {
+        lastError = error;
+        const message = String(error?.message || error);
+        failures.push(model + (attempt ? " retry" : "") + ": " + message);
+        const transientCapacity = /HTTP (?:429|500|502|503|504)\b|timed out|connection failed|socket hang up|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(message);
+        if (!isRetryableGeminiError(error) || !transientCapacity || attempt === 1) break;
+        await new Promise(resolve => setTimeout(resolve, 4500));
       }
+    }
+    if (!isRetryableGeminiError(lastError) || index === models.length - 1) {
+      throw new Error("Gemini model chain stopped at " + model + ". " + String(lastError?.message || lastError) +
+        (failures.length > 1 ? "\nFallback history: " + failures.slice(0, -1).join(" | ") : ""));
     }
   }
   throw new Error("All configured Gemini models failed: " + failures.join(" | "));
