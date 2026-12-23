@@ -14,6 +14,13 @@ const navigation = [
   { label: "Settings", icon: Settings2 }
 ];
 const blankSource = { name: "", source_type: "News", url: "", notes: "", status: "active" };
+const recapThemes = [
+  { id:"player_moments", label:"Celebrity / Pro Player Moments", description:"Pro player highlights, reactions, interviews and standout plays." },
+  { id:"public_wtf", label:"Public Match WTF Moments", description:"Unexpected, funny, chaotic, fail and unbelievable public-match clips." },
+  { id:"tournaments", label:"Tournament Recap", description:"Official event highlights, decisive rounds, comebacks and big plays." },
+  { id:"clutch_ace", label:"Clutch / Ace Highlights", description:"1vX clutches, aces and multi-kill rounds." },
+  { id:"community_mix", label:"Community Moments Mix", description:"Community highlights, funny moments, fails and WTF clips." }
+];
 
 export default function App() {
   const [page, setPage] = useState("Dashboard");
@@ -34,6 +41,7 @@ export default function App() {
   const [narrationMessage, setNarrationMessage] = useState("");
   const [projectVisuals, setProjectVisuals] = useState([]);
   const [videoSources,setVideoSources] = useState([]);
+  const [recapTheme,setRecapTheme] = useState("player_moments");
   const [videoSourceBusy,setVideoSourceBusy] = useState(false);
   const [videoSourceMessage,setVideoSourceMessage] = useState("");
   const [momentProgress,setMomentProgress] = useState(null);
@@ -266,7 +274,7 @@ export default function App() {
     if (!selectedProject) return;
     setVideoSourceBusy(true);setVideoSourceMessage("");setVideoSources([]);setMomentProgress(null);
     try {
-      const result=await window.studio.searchProjectVideoSources(selectedProject.id);
+      const result=await window.studio.searchProjectVideoSources({projectId:selectedProject.id,theme:recapTheme});
       setVideoSources(result.items||[]);
       if(result.project_stories)setProjectStories(result.project_stories);
       if(result.project_visuals)setProjectVisuals(result.project_visuals);
@@ -574,7 +582,7 @@ export default function App() {
                 <div className="subtitle-heading"><div><b>Video assembly · Timeline</b><small>YouTube, Twitch နဲ့ Reddit public clips တွေထဲက caption/title နဲ့ CS2 moment ကိုက်ညီမှုကို ရွေးပြီး yt-dlp + FFmpeg နဲ့ Timeline ထဲထည့်မယ်။ Visual / copyright QC ကို လူကိုယ်တိုင်လုပ်ရမယ်။</small></div><div className="script-actions"><button className="primary-button small" disabled={autoProduceBusy || scriptBusy || narrationBusy || renderBusy || visualBusy || videoSourceBusy} onClick={autoProduceProject}>{autoProduceBusy ? "Producing…" : "Auto Produce Recap"}</button><button className="secondary-button" disabled={autoProduceBusy || visualBusy || renderBusy} onClick={addProjectVisuals}>{visualBusy ? "Working…" : "Import media"}</button><button className="secondary-button" disabled={visualBusy || renderBusy || !projectVisuals.length || !projectStories.length} onClick={arrangeProjectVisualsByStory}>Arrange by story</button><button className="primary-button small" disabled={renderBusy || visualBusy || !narrationPath || !subtitleSrt.trim() || !projectVisuals.length} onClick={renderProjectVideo}>{renderBusy ? "Rendering MP4…" : "Render MP4"}</button></div></div>
                 {autoProduceMessage && <p className="story-analysis-message">{autoProduceMessage}</p>}
                 <div className="video-source-discovery">
-                  <div className="subtitle-heading"><div><b>CS2 Moment & Video Discovery</b><small>HLTV, Valve/Steam, Google News RSS နဲ့ YouTube/Twitch/Reddit public clips မှာ Clutch/Ace, Best Plays, Comebacks, WTF, Fails, Player Reactions နဲ့ Tournament Highlights တွေကို သီးခြားရှာမယ်။</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy || autoProduceBusy} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching moments…" : "Find CS2 moments"}</button></div>
+                  <div className="subtitle-heading"><div><b>CS2 Moment & Video Discovery</b><small>ဒီနေ့ Recap မှာ အဓိကတင်မယ့် Theme ကို အရင်ရွေးပါ။ ရွေးထားတဲ့ Theme နဲ့ကိုက်ညီတဲ့ video တွေကိုပဲ ရှာဖွေပါမယ်။</small></div><div className="theme-picker"><label htmlFor="recap-theme">Today’s recap theme</label><select id="recap-theme" value={recapTheme} disabled={videoSourceBusy || autoProduceBusy} onChange={event=>setRecapTheme(event.target.value)}>{recapThemes.map(theme=><option key={theme.id} value={theme.id}>{theme.label}</option>)}</select><small>{recapThemes.find(theme=>theme.id===recapTheme)?.description}</small></div><button className="secondary-button" disabled={videoSourceBusy || visualBusy || autoProduceBusy} onClick={searchProjectVideoSources}>{videoSourceBusy ? "Searching moments…" : "Find CS2 moments"}</button></div>
                   {videoSourceMessage && <p className="story-analysis-message">{videoSourceMessage}</p>}{momentProgress && <p className="story-analysis-message">Gemini video analysis · {momentProgress.index}/{momentProgress.total} · {momentProgress.status==="completed" ? "ပြီးပြီ · "+Number(momentProgress.moments||0)+" moments" : momentProgress.status==="downloading" ? "Video clip Download လုပ်နေသည်" : momentProgress.status==="installing_downloader" ? "Downloader ပြင်ဆင်နေသည်" : momentProgress.status==="download_unavailable" ? "Download မရရှိ" : momentProgress.status==="cached" ? "Analysis cache" : momentProgress.status==="metadata_only" ? "Metadata fallback" : "Analyzing"} · {momentProgress.title}{momentProgress.message ? " · "+momentProgress.message : ""}</p>}
                   {videoSources.length>0 && <div className="video-source-results">{videoSources.map(item=><div className="video-source-result" key={item.video_id}>{item.thumbnail_url && <img src={item.thumbnail_url} alt="" loading="lazy"/>}<div><b>{item.title}</b><small>{item.content_type||item.story_title} · {item.channel_title} · {Number(item.view_count||0).toLocaleString()} views · {Math.round(Number(item.duration_seconds||0))}s · discovery score {Number(item.moment_score||0)}</small><small>{item.description}</small><small>{item.platform==="Twitch" ? "Twitch public clip · metadata/title match only · human rights + visual review required" : item.platform==="Reddit" ? "Reddit-hosted public clip · title match only · human rights + visual review required" : "YouTube public video · not rights-cleared · human review required"}</small>{item.analysis && <small>{item.platform==="Twitch" || item.platform==="Reddit" ? "Caption/title match (not visual verification): " : "Gemini video analysis: "}{(item.analysis.moments||[]).map(moment=>moment.category+" "+moment.start_seconds+"–"+moment.end_seconds+"s · "+moment.headline_en).join(" | ") || "No clear moments detected."}</small>}{item.clip_download_error && <small>Clip download: {item.clip_download_error}</small>}{item.analysis_error && <small>Video analysis fallback: {item.analysis_error}</small>}<button className="text-button" onClick={()=>window.studio.openExternal(item.url)}>Open source ↗</button></div></div>)}</div>}
                   <p className="narration-note">YouTube မှာ Gemini က video ကို စစ်ပြီး timestamp ရှာမယ်။ Twitch မှာ game category + title/caption၊ Reddit မှာ CS2 community post + title/caption ကိုက်ညီမှုနဲ့ public clips ရွေးမယ် (Twitch/Reddit အတွက် visual analysis မဟုတ်သေးပါ)။ YouTube မှ timestamp ပါတဲ့ gameplay segment တွေ၊ Twitch မှ public clip တစ်ခုလုံးကို yt-dlp + FFmpeg နဲ့ တကယ် download လုပ်ပြီး Timeline ထဲထည့်မယ်။ အလိုအလျောက်ဖန်တီးတဲ့ PNG editorial cards မသုံးတော့ပါ။ Video မရရင် fake stills နဲ့ အစားမထိုးဘဲ download error ကိုပြမယ်။ Platform license label က copyright clearance မဟုတ်ပါ — clip တိုင်းကို လူကိုယ်တိုင်စစ်ပြီးမှ upload လုပ်ပါ။</p>
