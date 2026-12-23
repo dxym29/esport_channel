@@ -2094,10 +2094,13 @@ app.whenReady().then(() => {
         wavParts.push(wavPath);
         partDurations.push(readWavDuration(wavPath));
       }
-      const caseAudio = path.join(caseDir, "case-narration.wav");
-      const audioList = path.join(caseDir, "audio.concat.txt");
-      fs.writeFileSync(audioList, wavParts.map(file => "file '" + path.resolve(file).replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
-      await runChildProcess(ffmpeg, ["-hide_banner","-y","-f","concat","-safe","0","-i",audioList,"-c","copy",caseAudio], { timeoutMs: 120000 });
+      const caseAudioSignature = crypto.createHash("sha256").update(wavParts.join("|")).digest("hex").slice(0, 12);
+      const caseAudio = path.join(caseDir, "case-narration-" + caseAudioSignature + ".wav");
+      const audioList = path.join(caseDir, "audio-" + caseAudioSignature + ".concat.txt");
+      if (!fs.existsSync(caseAudio) || fs.statSync(caseAudio).size < 1000) {
+        fs.writeFileSync(audioList, wavParts.map(file => "file '" + path.resolve(file).replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
+        await runChildProcess(ffmpeg, ["-hide_banner","-y","-f","concat","-safe","0","-i",audioList,"-c","copy",caseAudio], { timeoutMs: 120000 });
+      }
       if (!fs.existsSync(caseAudio) || fs.statSync(caseAudio).size < 1000) throw new Error("Could not join Nara narration for " + item.clipId);
       for (let partIndex = 0; partIndex < sections.length; partIndex++) {
         const segmentStart = subtitleCursor + partDurations.slice(0, partIndex).reduce((sum, value) => sum + value, 0);
