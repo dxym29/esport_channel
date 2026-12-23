@@ -1675,7 +1675,7 @@ app.whenReady().then(() => {
       }catch(error){console.warn("Could not enrich YouTube moment candidates:",error.message);}
     }
     let analyzedVideos=0,momentsDetected=0,analysisCacheHits=0;
-    const readAnalysis=db.prepare("SELECT analysis_json FROM moment_video_analyses WHERE video_id=? AND status='completed'");
+    const readAnalysis=db.prepare("SELECT analysis_json FROM moment_video_analyses WHERE video_id=? AND status='completed' AND analysis_json LIKE '%\\\"processing\\\":\\\"downloaded-file\\\"%'");
     const saveAnalysis=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,duration_seconds,analyzed_at,updated_at) VALUES(?,?,?,'completed',?,'',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET video_url=excluded.video_url,model=excluded.model,status='completed',analysis_json=excluded.analysis_json,error='',duration_seconds=excluded.duration_seconds,analyzed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP");
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
     const preferredVideoCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube");
@@ -1689,10 +1689,10 @@ app.whenReady().then(() => {
       if(!analysis){
         const durationSeconds=Math.max(0,Number(item.duration_seconds||0));
         if(durationSeconds>0&&dailyVideoSeconds+durationSeconds>8*60*60){
-          item.analysis_error="Gemini YouTube video-analysis daily 8-hour allowance reached; metadata retained for a later run.";
+          item.analysis_error="Gemini daily video-analysis allowance reached; selected theme video retained for a later run.";
           emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_only",message:"နေ့စဉ် Video analysis အချိန်ကန့်သတ်ချက် ပြည့်သွားသည်။"});
         }else{
-          emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"analyzing",message:"Gemini က video အစစ်ကို ကြည့်ပြီး Moment timestamp ရှာနေသည်…"});
+          emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"analyzing",message:"အပြည့် Video ကို Gemini Files API သို့ပို့ပြီး အကြောင်းအရာစစ်ဆေးနေသည်…"});
           try{
             const fullVideoDownloader=await resolveYtDlp(id);
             analysis=await analyzeDownloadedPublicVideo(id,item,fullVideoDownloader);
@@ -1712,7 +1712,7 @@ app.whenReady().then(() => {
       if(analysis){
         item.analysis=analysis;
         momentsDetected+=Array.isArray(analysis.moments)?analysis.moments.length:0;
-        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"completed",moments:Array.isArray(analysis.moments)?analysis.moments.length:0,message:item.platform&&item.platform!=="YouTube"?"Metadata/title match ရရှိသည်။ Visual event ကို လူကိုယ်တိုင်စစ်ရန်လိုသည်။":"Gemini video analysis ပြီးပါပြီ။"});
+        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"completed",moments:Array.isArray(analysis.moments)?analysis.moments.length:0,message:"Download လုပ်ထားတဲ့ Video ကို Gemini ကကြည့်ပြီး Theme စစ်ဆေးပြီးပါပြီ။"});
       }else{
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_only",message:"ဒီ Video ကို Gemini နဲ့ဖတ်မရသေးပါ။ Metadata ကိုပဲ ထိန်းသိမ်းထားသည်။"});
       }
