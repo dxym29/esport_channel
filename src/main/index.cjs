@@ -1682,7 +1682,7 @@ app.whenReady().then(() => {
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
     const preferredVideoCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube");
     // A completed video from another theme must not become the default source for today's recap.
-    const priorThemeRows=db.prepare("SELECT video_id,analysis_json FROM moment_video_analyses WHERE status='completed'").all();
+    const priorThemeRows=db.prepare("SELECT video_id,analysis_json FROM moment_video_analyses").all();
     const priorThemeByVideo=new Map();
     for(const row of priorThemeRows){try{priorThemeByVideo.set(String(row.video_id),String(JSON.parse(row.analysis_json||"{}").selected_theme||""));}catch{}}
     const freshForTheme=(item)=>!priorThemeByVideo.has(String(item.video_id))||priorThemeByVideo.get(String(item.video_id))===selectedTheme.label;
