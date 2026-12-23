@@ -10,6 +10,7 @@ function validateSurvivalAudit(value, durationSeconds) {
   const errors = [];
   const audit = value && typeof value === "object" ? value : {};
   if (audit.is_cs2 !== true) errors.push("is_cs2 must be true; reject non-CS2 footage");
+  if (audit.mistake_visible !== true) errors.push("mistake_visible must be true; reject clips without a visible mistake");
   const duration = Number(durationSeconds);
   const timestampKeys = ["freeze_timestamp_sec", "mistake_timestamp_sec", "end_timestamp_sec"];
   for (const key of timestampKeys) {
@@ -43,6 +44,7 @@ function validateSurvivalAudit(value, durationSeconds) {
     valid: true,
     audit: {
       is_cs2: true,
+      mistake_visible: true,
       freeze_timestamp_sec: Math.round(audit.freeze_timestamp_sec * 100) / 100,
       mistake_timestamp_sec: Math.round(audit.mistake_timestamp_sec * 100) / 100,
       end_timestamp_sec: Math.round(audit.end_timestamp_sec * 100) / 100,
@@ -66,7 +68,7 @@ function buildSurvivalAuditPrompt({ clipId, title, durationSeconds, theme, frame
   return [
     "You are a rigorous Counter-Strike 2 survival and punishment analyst.",
     "Watch the attached full gameplay video and use the contact sheet as a timestamped visual index. Frames are sampled in chronological order and timestamp labels are burned into each frame. The full video is authoritative for exact timing and outcome; do not infer facts from the title.",
-    "Return one JSON object with exactly these fields: is_cs2, freeze_timestamp_sec, mistake_timestamp_sec, end_timestamp_sec, survival_before_pct, survival_after_pct, punishment_score, verdict_tag, mistake_reason, hud_uncertainty_reason, evidence, narration. Set is_cs2=true only when Counter-Strike 2 is unmistakably visible; otherwise set false and do not invent a case.",
+    "Return one JSON object with exactly these fields: is_cs2, mistake_visible, freeze_timestamp_sec, mistake_timestamp_sec, end_timestamp_sec, survival_before_pct, survival_after_pct, punishment_score, verdict_tag, mistake_reason, hud_uncertainty_reason, evidence, narration. Set is_cs2=true only when Counter-Strike 2 is unmistakably visible; otherwise set false and do not invent a case. Set mistake_visible=true only when a specific poor decision or mistake is directly visible; otherwise false and the clip must be rejected.",
     "narration must contain exactly three useful spoken Myanmar-language strings: hook, freeze_analysis, punishment. Use literary Burmese narration and use သည် endings where natural; do not over-repeat the same sentence ending. Use single quotes only for a directly evidenced quoted thought, and never invent internal thoughts or dialogue. Do not invent a player identity, weapon, HP, money, score, utility count, map callout or outcome.",
     "For a full long-form episode, make the three narration sections together about 90-120 spoken Burmese words per case (hook 15-25, freeze_analysis 45-60, punishment 30-40). Be specific and evidence-led, not repetitive. Dry-run previews may use the same full narration.",
     "Timestamp rules: freeze_timestamp_sec must be shortly before the visible mistake; mistake_timestamp_sec is when the bad decision/action becomes visible; end_timestamp_sec includes the immediate consequence. All timestamps must be within 0.."+Number(durationSeconds||0)+" seconds and strictly ordered freeze < mistake <= end.",
