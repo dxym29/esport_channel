@@ -4,9 +4,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
-function run(executable, args, timeoutMs = 60 * 60 * 1000) {
+function run(executable, args, timeoutMs = 60 * 60 * 1000, cwd) {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { windowsHide: true });
+    const child = spawn(executable, args, { windowsHide: true, ...(cwd ? { cwd } : {}) });
     let stderr = "";
     let stdout = "";
     const timer = setTimeout(() => { child.kill(); finish(new Error("FFmpeg case render timed out.")); }, timeoutMs);
@@ -135,14 +135,17 @@ async function concatSurvivalCases({ ffmpeg, casePaths, outputPath, subtitlePath
   const args = ["-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", listPath];
   const hasChapters = Boolean(chapterMetadataPath && fs.existsSync(chapterMetadataPath));
   if (hasChapters) args.push("-f", "ffmetadata", "-i", chapterMetadataPath);
+  let subtitleCwd = undefined;
   if (subtitlePath && fs.existsSync(subtitlePath)) {
-    const escaped = path.resolve(subtitlePath).replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1\\:").replace(/'/g, "\\'");
-    args.push("-vf", "subtitles=filename='" + escaped + "':charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=1,MarginV=" + (Number(preset.subtitle_margin_v) || 58) + "'");
+    // Use a filename relative to the subtitle folder to avoid Windows drive-letter escaping.
+    subtitleCwd = path.dirname(path.resolve(subtitlePath));
+    const subtitleName = path.basename(subtitlePath).replace(/'/g, "\\'");
+    args.push("-vf", "subtitles=filename='" + subtitleName + "':charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=1,MarginV=" + (Number(preset.subtitle_margin_v) || 58) + "'");
   }
   args.push("-c:v", "libx264", "-preset", String(preset.preset || "veryfast"), "-crf", String(preset.crf || 24),
     "-threads", String(Math.max(1, Math.min(4, Number(preset.threads) || 4))), "-pix_fmt", "yuv420p",
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", ...(hasChapters ? ["-map_metadata", "1", "-map_chapters", "1"] : ["-map_metadata", "-1"]), outputPath);
-  await run(ffmpeg, args, 4 * 60 * 60 * 1000);
+  await run(ffmpeg, args, 4 * 60 * 60 * 1000, subtitleCwd);
   if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("Long-form survival assembly did not produce a valid MP4.");
   return outputPath;
 }
