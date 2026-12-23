@@ -1827,7 +1827,7 @@ app.whenReady().then(() => {
             item.rights_verified=item.youtube_license==="creativeCommon";
             item.license=item.rights_verified?"YouTube labels this Creative Commons — human review still required":"YouTube standard/unverified — downloaded for private editorial review; human clearance required";
             const titleText=(item.title+" "+item.description+" "+item.tags.join(" ")).toLowerCase();
-            const keywordScore=(/throw|throwing|choke|whiff|team.?kill|\\btk\\b|silver moments|economy mistake|overpeek|bad peek|misplay|mistake|1v[345]|clutch|ace|quad kill|multi.kill|comeback|overtime|insane|crazy|funny|wtf|fail|reaction|best play|cringe/.test(titleText)?45:0);
+            const keywordScore=(/throw|throwing|choke|whiff|team.?kill|\btk\b|silver moments|economy mistake|overpeek|bad peek|misplay|mistake|1v[345]|clutch|ace|quad kill|multi.kill|comeback|overtime|insane|crazy|funny|wtf|fail|reaction|best play|cringe/.test(titleText)?45:0);
             const viewScore=Math.min(30,Math.log10(Math.max(1,item.view_count))*5);
             const ageDays=Math.max(0,(Date.now()-Date.parse(item.published_at||""))/86400000);
             const freshnessScore=Math.max(0,20-ageDays/4.5);
