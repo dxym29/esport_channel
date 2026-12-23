@@ -190,7 +190,7 @@ Choose the Survival & Punishment Audit theme and run **Harvest CS2 source pool**
 
 Every discovered candidate is merged by `clip_id` into a persistent per-project `sources_pool.json` under Electron's userData media folder. Its status is `queued`, `audited`, `rejected`, or `used`; reruns preserve these states and do not harvest the same used/rejected candidates into the active analysis batch. The repository-root `sources_pool.json` is only the schema template. The UI reports queue counts.
 
-For Survival Audit, Gemini analysis no longer stops after the first successful video: it can inspect up to 10 YouTube and 8 Twitch candidates per harvest run, then download timestamped 6–45 second moments from eligible full videos. The audit stage scans a backlog of up to 40 downloaded/imported clips and stops after it finds 3 valid cases for dry-run or 8 for a full episode. Valid cases move to `audited`; explicit visual/schema rejection moves them to `rejected`; successfully rendered cases move to `used`. Temporary API/network failures remain queued for retry.
+For Survival Audit, Gemini analysis no longer stops after the first successful video: it can inspect up to 10 YouTube and 8 Twitch candidates per harvest run, then download timestamped 6–45 second moments from eligible full videos. The audit stage scans a backlog of up to 40 downloaded/imported clips and stops after it finds 3 valid cases for dry-run or 6 for a full episode. Valid cases move to `audited`; explicit visual/schema rejection moves them to `rejected`; successfully rendered cases move to `used`. Temporary API/network failures remain queued for retry.
 
 Search results and titles are only candidate signals, not proof. Every downloaded clip is inspected again by Gemini Vision using a six-frame timestamped contact sheet. Metadata-only Twitch/Reddit matching is not treated as visual verification. Full-video analysis can extract round/moment windows from longer public VODs; the resulting 6–45 second segments are downloaded as real video files. No generated stills are substituted for missing gameplay.
 
@@ -207,7 +207,7 @@ Each case contains:
 
 The editable root `glossary.json` locks common CS2 terms and player-name spellings before TTS. `config/survival-render-presets.json` controls CPU render settings, crop and masks. The default `clean_gameplay` preset preserves the complete HUD. The optional sponsor-strip preset must be checked against the HUD before use. Rendering remains CPU-first (maximum four threads by default), H.264/AAC, with Myanmar subtitles in safe margins.
 
-A full episode requires at least eight usable cases and an assembled timeline between 8 and 12 minutes, including the cold open. The final MP4 duration is checked with ffprobe; if the cases do not meet that target, the full render is stopped instead of padding with fake footage or pretending the duration is valid.
+A full episode requires at least six usable cases and an assembled timeline between 8 and 12 minutes, including the cold open. The final MP4 duration is checked with ffprobe; if the cases do not meet that target, the full render is stopped instead of padding with fake footage or pretending the duration is valid.
 
 ### First verification: 3-clip dry run
 
