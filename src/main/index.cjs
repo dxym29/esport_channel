@@ -1885,7 +1885,7 @@ app.whenReady().then(() => {
     const priorThemeRows=db.prepare("SELECT video_id,analysis_json FROM moment_video_analyses").all();
     const priorThemeByVideo=new Map();
     for(const row of priorThemeRows){try{priorThemeByVideo.set(String(row.video_id),String(JSON.parse(row.analysis_json||"{}").selected_theme||""));}catch{}}
-    const freshForTheme=(item)=>!priorThemeByVideo.has(String(item.video_id))||priorThemeByVideo.get(String(item.video_id))===selectedTheme.label;
+    const freshForTheme=(item)=>!priorThemeByVideo.has(String(item.video_id))||!priorThemeByVideo.get(String(item.video_id))||priorThemeByVideo.get(String(item.video_id))===selectedTheme.label;
     const analysisCandidates=themeId==="survival_audit" ? [...preferredVideoCandidates.filter(freshForTheme).slice(0,10),...unique.filter(item=>item.platform==="Twitch"&&freshForTheme(item)&&sourcePoolAvailable(item)).slice(0,8)] : [...preferredVideoCandidates.filter(freshForTheme).slice(0,5),...unique.filter(item=>item.platform==="Twitch"&&freshForTheme(item)).slice(0,3)];
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
