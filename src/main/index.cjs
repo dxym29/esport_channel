@@ -1747,7 +1747,7 @@ app.whenReady().then(() => {
     }
     const projectStories=db.prepare("SELECT c.*,ps.selection_rank FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id").all(id);
     const projectVisuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
-    return {items:unique,found:unique.length,failed:failed+twitchFailed+redditFailed,categories_searched:(apiKey?categories.length:0)+2,twitch_found:twitchFound,twitch_failed:twitchFailed,reddit_found:redditFound,reddit_failed:redditFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
+    return {items:unique,found:unique.length,failed:failed+twitchFailed+redditFailed,categories_searched:(apiKey?categories.length:0),twitch_found:twitchFound,twitch_failed:twitchFailed,reddit_found:redditFound,reddit_failed:redditFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
   });
 
   ipcMain.handle("projects:visuals:generate-cards", async (_event, projectId) => generateEditorialVisualCards(projectId));
