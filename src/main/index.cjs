@@ -61,6 +61,7 @@ function mergeSourcePool(projectId, candidates) {
       license: String(candidate.license || previous.license || ""),
       youtube_license: String(candidate.youtube_license || previous.youtube_license || ""),
       rights_verified: candidate.rights_verified === true || previous.rights_verified === true,
+      analysis: candidate.analysis && typeof candidate.analysis === "object" ? candidate.analysis : (previous.analysis || null),
       query: String(candidate.query || previous.query || "").slice(0, 300),
       discovered_at: previous.discovered_at || new Date().toISOString(),
       status: previous.status || "queued", last_error: previous.last_error || ""
@@ -1870,6 +1871,7 @@ app.whenReady().then(() => {
         story_title: String(queued.story_title || "Queued CS2 candidate"), moment_kind: String(queued.moment_kind || "Gameplay Moment"),
         fail_signal: queued.fail_signal === true, license: String(queued.license || "Not rights-cleared — human review required"),
         youtube_license: String(queued.youtube_license || ""), rights_verified: queued.rights_verified === true,
+        analysis: queued.analysis && typeof queued.analysis === "object" ? queued.analysis : null,
         query: String(queued.query || ""), selected_theme: selectedTheme.label
       });
       existingCandidateIds.add(String(queued.clip_id));
