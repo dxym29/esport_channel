@@ -1820,15 +1820,18 @@ app.whenReady().then(() => {
     const youtubeItems=unique.filter(item=>!item.platform||item.platform==="YouTube");
     if(youtubeItems.length&&apiKey){
       try{
-        const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
-        detailUrl.searchParams.set("part","snippet,contentDetails,statistics,status");
-        detailUrl.searchParams.set("id",youtubeItems.map(item=>item.video_id).slice(0,50).join(","));
-        detailUrl.searchParams.set("key",apiKey);
-        const detailResponse=await youtubeRequest(detailUrl.toString());
-        const detailData=JSON.parse(detailResponse.body||"{}");
-        if(detailResponse.status>=200&&detailResponse.status<300){
+        const detailCandidates = youtubeItems.slice(0, 300);
+        for(let offset=0;offset<detailCandidates.length;offset+=50){
+          const batch = detailCandidates.slice(offset, offset + 50);
+          const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
+          detailUrl.searchParams.set("part","snippet,contentDetails,statistics,status");
+          detailUrl.searchParams.set("id",batch.map(item=>item.video_id).join(","));
+          detailUrl.searchParams.set("key",apiKey);
+          const detailResponse=await youtubeRequest(detailUrl.toString());
+          const detailData=JSON.parse(detailResponse.body||"{}");
+          if(detailResponse.status<200||detailResponse.status>=300)throw new Error(detailData?.error?.message||("YouTube details HTTP "+detailResponse.status));
           const details=new Map((detailData.items||[]).map(item=>[item.id,item]));
-          for(const item of unique){
+          for(const item of batch){
             const detail=details.get(item.video_id);if(!detail)continue;
             const duration=String(detail.contentDetails?.duration||"");
             const match=duration.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
@@ -1847,9 +1850,9 @@ app.whenReady().then(() => {
             const durationScore=item.duration_seconds>=20&&item.duration_seconds<=900?15:0;
             item.moment_score=Math.round(keywordScore+viewScore+freshnessScore+durationScore);
           }
-          unique.sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
         }
-      }catch(error){console.warn("Could not enrich YouTube moment candidates:",error.message);}
+        unique.sort((a,b)=>Number(b.moment_score||0)-Number(a.moment_score||0));
+      }catch(error){console.warn("Could not enrich all YouTube moment candidates:",error.message);}
     }
     let analyzedVideos=0,momentsDetected=0,analysisCacheHits=0;
     const readAnalysis=db.prepare("SELECT analysis_json FROM moment_video_analyses WHERE video_id=? AND status='completed' AND analysis_json LIKE '%\\\"processing\\\":\\\"downloaded-file\\\"%'");
