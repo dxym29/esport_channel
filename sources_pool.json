@@ -7,5 +7,18 @@
     "rejected",
     "used"
   ],
-  "items": []
+  "items": [],
+  "item_schema": {
+    "clip_id": "platform-specific stable ID",
+    "url": "public source URL",
+    "platform": "YouTube | Twitch | Reddit",
+    "title": "candidate title",
+    "channel": "creator/channel",
+    "duration_seconds": 0,
+    "status": "queued | audited | rejected | used",
+    "discovered_at": "ISO-8601",
+    "audited_at": "ISO-8601 when verified",
+    "used_at": "ISO-8601 when rendered",
+    "last_error": "retry or rejection reason"
+  }
 }
