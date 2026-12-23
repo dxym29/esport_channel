@@ -2032,8 +2032,12 @@ app.whenReady().then(() => {
     if (!project) throw new Error("Project not found.");
     const ffmpeg = String(process.env.FFMPEG_PATH || "ffmpeg").trim().replace(/^"|"$/g, "");
     const ffmpegCheck = await runChildProcess(ffmpeg, ["-hide_banner","-version"], { timeoutMs: 15000 });
+    const productionPool = readSourcePool(projectId);
+    const blockedSourceUrls = new Set(productionPool.items.filter(item => ["used", "rejected"].includes(item.status)).map(item => String(item.url)));
+    const visualSourceRows = db.prepare("SELECT visual_id,source_url FROM project_media_attributions WHERE project_id=?").all(projectId);
+    const visualSourceUrls = new Map(visualSourceRows.map(row => [Number(row.visual_id), String(row.source_url || "")]));
     const visuals = db.prepare("SELECT * FROM project_visuals WHERE project_id=? AND media_type='video' ORDER BY sort_order,id").all(projectId)
-      .filter(row => fs.existsSync(row.file_path) && !String(row.original_name || "").startsWith("GAMEPLAY-BROLL-"));
+      .filter(row => fs.existsSync(row.file_path) && !String(row.original_name || "").startsWith("GAMEPLAY-BROLL-") && !blockedSourceUrls.has(visualSourceUrls.get(Number(row.id)) || ""));
     const minimumClips = dryRun ? 3 : 8;
     const targetAudits = dryRun ? 3 : 8;
     if (visuals.length < minimumClips) throw new Error("Survival Audit အတွက် real video clip " + minimumClips + " ခု လိုအပ်ပါတယ်။ လက်ရှိ " + visuals.length + " ခုသာ ရှိပါတယ်။ Source Discovery ကို အရင် run ပါ။");
