@@ -24,7 +24,7 @@
       "description": "Optional bottom sponsor-strip mask. Coordinates are normalized 0..1; disabled unless explicitly selected.",
       "crop": null,
       "masks": [
-        { "x": 0, "y": 0.91, "width": 1, "height": 0.09, "enabled": false, "reason": "Optional sponsor strip only; do not cover HUD." }
+        { "x": 0, "y": 0.91, "width": 1, "height": 0.09, "enabled": true, "reason": "Optional sponsor strip only; do not cover HUD." }
       ]
     }
   }
