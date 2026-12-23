@@ -11,7 +11,7 @@ const { discoverTwitchCS2Clips } = require("./twitch-discovery.cjs");
 const { discoverRedditCS2Videos } = require("./reddit-discovery.cjs");
 const { validateSurvivalAudit, buildSurvivalAuditPrompt } = require("./survival-audit.cjs");
 const { applyGlossaryLock } = require("./glossary-lock.cjs");
-const { renderSurvivalCase, concatSurvivalCases } = require("./case-renderer.cjs");
+const { renderSurvivalIntro, renderSurvivalCase, concatSurvivalCases } = require("./case-renderer.cjs");
 
 let mainWindow;
 let db;
@@ -2066,7 +2066,11 @@ app.whenReady().then(() => {
     const caseDurations = [];
     const allSubtitleCues = [];
     const caseAudioPaths = [];
-    let subtitleCursor = 0;
+    let subtitleCursor = 4;
+    const introPath = path.join(exportDir, "survival-cold-open.mp4");
+    await renderSurvivalIntro({ ffmpeg, outputPath: introPath, preset });
+    casePaths.push(introPath);
+    caseDurations.push(4);
     for (let index = 0; index < audits.length; index++) {
       const item = audits[index];
       const caseDir = path.join(staging, item.clipId);
@@ -2113,10 +2117,10 @@ app.whenReady().then(() => {
     fs.writeFileSync(subtitlePath, subtitleSrt, "utf8");
     const safeName = String(project.title || "CS2-Survival-Audit").replace(/[<>:"/\\|?*]+/g, "-").slice(0, 80);
     const outputPath = path.join(exportDir, safeName + (dryRun ? "-3-clip-dry-run.mp4" : "-survival-audit-longform.mp4"));
-    const chapterLines = [";FFMETADATA1"];
-    let chapterCursorMs = 0;
+    const chapterLines = [";FFMETADATA1", "[CHAPTER]", "TIMEBASE=1/1000", "START=0", "END=4000", "title=Cold Open - CS2 Survival Audit"];
+    let chapterCursorMs = 4000;
     for (let chapterIndex = 0; chapterIndex < audits.length; chapterIndex++) {
-      const chapterDurationMs = Math.max(1000, Math.round((caseDurations[chapterIndex] || 1) * 1000));
+      const chapterDurationMs = Math.max(1000, Math.round((caseDurations[chapterIndex + 1] || 1) * 1000));
       const chapterEndMs = chapterCursorMs + chapterDurationMs;
       const chapterAudit = audits[chapterIndex].audit;
       const chapterTitle = "Case " + String(chapterIndex + 1).padStart(2, "0") + " - " + chapterAudit.verdict_tag + " - Punishment " + chapterAudit.punishment_score + "/100";
