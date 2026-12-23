@@ -1576,26 +1576,28 @@ app.whenReady().then(() => {
       {key:"moment_highlights",label:"Tournament Highlights",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 tournament best moments highlights official"}
     ];
     const themeDefinitions={
-      player_moments:{label:"Celebrity / Pro Player Moments",categories:["moment_reactions","moment_bestplay","moment_clutch"]},
-      public_wtf:{label:"Public Match WTF Moments",categories:["moment_wtf","moment_fails"]},
-      tournaments:{label:"Tournament Recap",categories:["moment_highlights","moment_comeback","moment_bestplay","moment_clutch"]},
-      clutch_ace:{label:"Clutch / Ace Highlights",categories:["moment_clutch","moment_bestplay"]},
-      community_mix:{label:"Community Moments Mix",categories:["moment_wtf","moment_fails","moment_bestplay","moment_comeback"]}
+      player_moments:{label:"Celebrity / Pro Player Moments",searchQuery:"professional Counter-Strike 2 star player viral moment reaction interview personality",categories:["moment_reactions","moment_bestplay","moment_clutch"]},
+      public_wtf:{label:"Public Match WTF Moments",searchQuery:"Counter-Strike 2 public matchmaking FACEIT pug funny unexpected bizarre WTF moment",categories:["moment_wtf","moment_fails"]},
+      tournaments:{label:"Tournament Recap",searchQuery:"Counter-Strike 2 recent esports LAN tournament official stage playoff grand final highlights",categories:["moment_highlights","moment_comeback","moment_bestplay","moment_clutch"]},
+      clutch_ace:{label:"Clutch / Ace Highlights",searchQuery:"Counter-Strike 2 pro match clutch ace 1v3 1v4 1v5 round highlight",categories:["moment_clutch","moment_bestplay"]},
+      community_mix:{label:"Community Moments Mix",searchQuery:"Counter-Strike 2 community submitted gameplay funny fails insane plays comeback clips",categories:["moment_wtf","moment_fails","moment_bestplay","moment_comeback"]}
     };
     const selectedTheme=themeDefinitions[themeId]||themeDefinitions.player_moments;
     const selectedCategories=categories.filter(category=>selectedTheme.categories.includes(category.key));
+    const themeCacheKey=(category)=>category.key+"-"+themeId+"-public-v3";
     const cached=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=? AND datetime(fetched_at)>datetime('now','-12 hours')");
     const saveCache=db.prepare(`INSERT INTO project_video_discovery_cache(project_id,category_key,query_text,items_json,fetched_at)
       VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,category_key) DO UPDATE SET query_text=excluded.query_text,items_json=excluded.items_json,fetched_at=CURRENT_TIMESTAMP`);
     const results=[];let failed=0,cacheHits=0;
     for(const category of (apiKey?selectedCategories:[])){
-      const saved=cached.get(id,category.key+"-public-v2");
+      const cacheKey=themeCacheKey(category);
+      const saved=cached.get(id,cacheKey);
       if(saved){try{const items=JSON.parse(saved.items_json||"[]");if(Array.isArray(items)){results.push(...items);cacheHits++;continue;}}catch{}}
       const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
       endpoint.searchParams.set("part","snippet");endpoint.searchParams.set("type","video");
-      endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","5");
-      endpoint.searchParams.set("order","date");endpoint.searchParams.set("publishedAfter",new Date(Date.now()-90*24*60*60*1000).toISOString());
-      endpoint.searchParams.set("relevanceLanguage","en");endpoint.searchParams.set("q",category.query);endpoint.searchParams.set("key",apiKey);
+      endpoint.searchParams.set("safeSearch","strict");endpoint.searchParams.set("maxResults","10");
+      endpoint.searchParams.set("order","relevance");endpoint.searchParams.set("publishedAfter",new Date(Date.now()-180*24*60*60*1000).toISOString());
+      endpoint.searchParams.set("relevanceLanguage","en");endpoint.searchParams.set("q",category.query+" "+selectedTheme.searchQuery);endpoint.searchParams.set("key",apiKey);
       try{
         const fetchSearch=async creativeCommonOnly=>{
           const searchUrl=new URL(endpoint.toString());
@@ -1613,10 +1615,10 @@ app.whenReady().then(() => {
         const byId=new Map();
         for(const item of [...ccItems,...allPublicItems])byId.set(item.video_id,item);
         const items=[...byId.values()];
-        saveCache.run(id,category.key+"-public-v2",category.query+" [public-v2]",JSON.stringify(items));results.push(...items);
+        saveCache.run(id,cacheKey,category.query+" "+selectedTheme.searchQuery+" [public-v3]",JSON.stringify(items));results.push(...items);
       }catch(error){
         failed++;console.warn("YouTube "+category.label+" discovery failed:",error.message);
-        const stale=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=?").get(id,category.key);
+        const stale=db.prepare("SELECT items_json FROM project_video_discovery_cache WHERE project_id=? AND category_key=?").get(id,cacheKey);
         if(stale){try{const items=JSON.parse(stale.items_json||"[]");if(Array.isArray(items))results.push(...items);}catch{}}
       }
     }
@@ -1679,7 +1681,12 @@ app.whenReady().then(() => {
     const saveAnalysis=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,duration_seconds,analyzed_at,updated_at) VALUES(?,?,?,'completed',?,'',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET video_url=excluded.video_url,model=excluded.model,status='completed',analysis_json=excluded.analysis_json,error='',duration_seconds=excluded.duration_seconds,analyzed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP");
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
     const preferredVideoCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube");
-    const analysisCandidates=[...preferredVideoCandidates.slice(0,1),...unique.filter(item=>item.platform==="Twitch").slice(0,1)];
+    // A completed video from another theme must not become the default source for today's recap.
+    const priorThemeRows=db.prepare("SELECT video_id,analysis_json FROM moment_video_analyses WHERE status='completed'").all();
+    const priorThemeByVideo=new Map();
+    for(const row of priorThemeRows){try{priorThemeByVideo.set(String(row.video_id),String(JSON.parse(row.analysis_json||"{}").selected_theme||""));}catch{}}
+    const freshForTheme=(item)=>!priorThemeByVideo.has(String(item.video_id))||priorThemeByVideo.get(String(item.video_id))===selectedTheme.label;
+    const analysisCandidates=[...preferredVideoCandidates.filter(freshForTheme).slice(0,5),...unique.filter(item=>item.platform==="Twitch"&&freshForTheme(item)).slice(0,3)];
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
       if(index>0&&unique.some(candidate=>candidate.analysis?.processing==="downloaded-file"&&candidate.analysis.is_cs2===true&&candidate.analysis.theme_match===true&&Array.isArray(candidate.analysis.moments)&&candidate.analysis.moments.length>0))break;
@@ -1948,7 +1955,12 @@ app.whenReady().then(() => {
     }
     const tempDir = fs.mkdtempSync(path.join(app.getPath("temp"), "cs2-video-"));
     try {
-      fs.writeFileSync(path.join(tempDir, "subtitles.srt"), subtitleSrt.replace(/\r/g, ""), "utf8");
+      const subtitleFile=path.join(tempDir,"subtitles.srt");
+      const normalizedSubtitleSrt=subtitleSrt.replace(/\r/g,"").trim()+"\n";
+      const subtitleCueCount=(normalizedSubtitleSrt.match(/-->\s*\d{2}:\d{2}:\d{2},\d{3}/g)||[]).length;
+      if(!subtitleCueCount||!/[\u1000-\u109F]/.test(normalizedSubtitleSrt))throw new Error("Myanmar SRT subtitle file is empty or contains no valid Burmese subtitle cues.");
+      fs.writeFileSync(subtitleFile,normalizedSubtitleSrt,"utf8");
+      if(!fs.existsSync(subtitleFile)||fs.statSync(subtitleFile).size<20)throw new Error("Could not prepare the Myanmar SRT file for FFmpeg.");
       const args = ["-hide_banner", "-y"];
       let fixedDuration = visuals.reduce((sum, visual) => sum + Math.max(0, Number(visual.duration_seconds || 0)), 0);
       const autoCount = visuals.filter(visual => !(Number(visual.duration_seconds || 0) > 0)).length;
@@ -2020,14 +2032,15 @@ app.whenReady().then(() => {
         return "[" + index + ":v]" + filters + "[v" + index + "]";
       });
       filterParts.push(visuals.map((visual, index) => "[v" + index + "]").join("") + "concat=n=" + visuals.length + ":v=1:a=0[base]");
-      filterParts.push("[base]subtitles=filename=subtitles.srt:charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=0,MarginV=48'[vout]");
+      const subtitleFilterPath=subtitleFile.replace(/\\/g,"/").replace(/^([A-Za-z]):/,"$1\\\\:").replace(/'/g,"\\\\'");
+      filterParts.push("[base]subtitles=filename='"+subtitleFilterPath+"':charenc=UTF-8:force_style='FontName=Myanmar Text,FontSize=24,Outline=2,Shadow=1,MarginV=48'[vout]");
       args.push("-filter_complex", filterParts.join(";"), "-map", "[vout]", "-map", visuals.length + ":a:0", "-shortest",
         "-c:v", "libx264", "-preset", "veryfast", "-threads", "4", "-crf", "24", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-map_metadata", "-1", "-movflags", "+faststart", outputPath);
       await runChildProcess(ffmpeg, args, { cwd: tempDir, timeoutMs: 4 * 60 * 60 * 1000 });
       if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 100000) throw new Error("FFmpeg did not produce a valid MP4 file.");
       db.prepare("UPDATE project_scripts SET subtitle_srt=?,video_path=?,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(subtitleSrt, outputPath, projectId);
-      return { canceled: false, output_path: outputPath, duration_seconds: duration, timeline_duration_seconds: timelineDuration, visual_count: visuals.length, video_count: visuals.filter(item => item.media_type === "video").length, image_count: visuals.filter(item => (item.media_type || "image") === "image").length };
+      return { canceled: false, output_path: outputPath, duration_seconds: duration, timeline_duration_seconds: timelineDuration, subtitle_cue_count: subtitleCueCount, visual_count: visuals.length, video_count: visuals.filter(item => item.media_type === "video").length, image_count: visuals.filter(item => (item.media_type || "image") === "image").length };
     } finally { try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {} }
   });
   ipcMain.handle("projects:shorts:render", async (_event, payload) => {
