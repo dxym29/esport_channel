@@ -1653,12 +1653,12 @@ app.whenReady().then(() => {
       }else if(!item.platform||item.platform==="YouTube"){
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"cached",message:"ယခင် Gemini video analysis ကို ပြန်သုံးနေသည်။"});
       }else{
-        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_match",message:"Twitch clip caption/title ကိုက်ညီမှုဖြင့် ရွေးထားသည်။ Visual QC လိုအပ်သည်။"});
+        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_match",message:item.platform+" title/caption metadata ကိုက်ညီမှုဖြင့် ရွေးထားသည်။ Visual QC လိုအပ်သည်။"});
       }
       if(analysis){
         item.analysis=analysis;
         momentsDetected+=Array.isArray(analysis.moments)?analysis.moments.length:0;
-        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"completed",moments:Array.isArray(analysis.moments)?analysis.moments.length:0,message:"Video analysis ပြီးပါပြီ။"});
+        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:item.platform&&item.platform!=="YouTube"?"metadata_match":"completed",moments:Array.isArray(analysis.moments)?analysis.moments.length:0,message:item.platform&&item.platform!=="YouTube"?"Metadata/title match ရရှိသည်။ Visual event ကို လူကိုယ်တိုင်စစ်ရန်လိုသည်။":"Gemini video analysis ပြီးပါပြီ။"});
       }else{
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_only",message:"ဒီ Video ကို Gemini နဲ့ဖတ်မရသေးပါ။ Metadata ကိုပဲ ထိန်းသိမ်းထားသည်။"});
       }
@@ -1685,7 +1685,7 @@ app.whenReady().then(() => {
       const category=categories.find(c=>c.label===item.content_type);
       const itemSource=getDiscoverySource(item.platform||"YouTube");
       const metadataDescription=[String(item.platform||"YouTube")+" moment-discovery metadata.", "Category: "+(item.content_type||"CS2 Moment"), "Channel: "+item.channel_title, "Video title: "+item.title, "Published: "+item.published_at, "Duration seconds: "+Number(item.duration_seconds||0), "Views at discovery: "+Number(item.view_count||0), "Moment discovery score (heuristic): "+Number(item.moment_score||0), "Platform/license status: "+String(item.license||item.youtube_license||"unknown"), "Video tags: "+(item.tags||[]).join(", "), "Uploader description: "+item.description, "Video URL: "+item.url].join("\n");
-      const analysisDescription=item.analysis?["Gemini video-content analysis (AI-generated; review the original video before publishing):","Video summary: "+String(item.analysis.video_summary||""),...(item.analysis.moments||[]).map((moment,index)=>"Moment "+(index+1)+" | "+moment.category+" | "+moment.start_seconds+"-"+moment.end_seconds+" seconds | "+moment.headline_en+" | "+moment.description_en+" | players: "+(moment.players||[]).join(", ")+" | confidence: "+moment.confidence+" | observed evidence: "+moment.evidence)].join("\n"):"";
+      const analysisDescription=item.analysis?[String(item.platform||"YouTube")+" video analysis/matching (AI-generated or metadata-only; review the original video before publishing):","Video summary: "+String(item.analysis.video_summary||""),...(item.analysis.moments||[]).map((moment,index)=>"Moment "+(index+1)+" | "+moment.category+" | "+moment.start_seconds+"-"+moment.end_seconds+" seconds | "+moment.headline_en+" | "+moment.description_en+" | players: "+(moment.players||[]).join(", ")+" | confidence: "+moment.confidence+" | observed evidence: "+moment.evidence)].join("\n"):"";
       const description=[metadataDescription,analysisDescription].filter(Boolean).join("\n\n");
       let candidate=findCandidate.get(item.url);
       if(!candidate){const inserted=insertCandidate.run(item.url,item.title||"CS2 Moment",description,item.published_at||"");candidate={id:Number(inserted.lastInsertRowid)};}
