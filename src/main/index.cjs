@@ -576,7 +576,7 @@ function interactionText(data) {
 async function downloadFullVideoForAnalysis(projectId,item,downloader) {
   if(!item||!/^https:\/\//i.test(String(item.url||"")))throw new Error("A public HTTPS video URL is required.");
   const duration=Number(item.duration_seconds||0);
-  if(duration>15*60)throw new Error("Selected source video exceeds the 15-minute analysis limit; choose a shorter title-matched video.");
+  if(duration>30*60)throw new Error("Selected source video exceeds the 30-minute analysis limit; choose a shorter title-matched video.");
   const dir=path.join(app.getPath("userData"),"media","analysis-staging","project-"+projectId);
   fs.mkdirSync(dir,{recursive:true});
   const safeId=String(item.video_id||crypto.randomUUID()).replace(/[^A-Za-z0-9_-]/g,"_");
@@ -591,7 +591,7 @@ async function downloadFullVideoForAnalysis(projectId,item,downloader) {
   const match=fs.readdirSync(dir).filter(name=>name.startsWith(base+".")&&!name.endsWith(".part")&&/\.(mp4|mkv|webm|mov|m4v)$/i.test(name))[0];
   if(!match)throw new Error("Full source download completed without a video file.");
   const filePath=path.join(dir,match),stat=fs.statSync(filePath);
-  if(!stat.isFile()||stat.size<10000||stat.size>350*1024*1024)throw new Error("Downloaded source must be between 10 KB and 350 MB for Gemini analysis.");
+  if(!stat.isFile()||stat.size<10000||stat.size>500*1024*1024)throw new Error("Downloaded source must be between 10 KB and 500 MB for Gemini analysis.");
   return filePath;
 }
 function geminiJsonRequest(url,options={}) {
