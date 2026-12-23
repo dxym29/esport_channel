@@ -2110,8 +2110,8 @@ app.whenReady().then(() => {
     }
     const subtitleSrt = allSubtitleCues.join("\n\n") + "\n";
     const narrationDurationSeconds = caseAudioPaths.reduce((sum, file) => sum + readWavDuration(file), 0);
-    if (!dryRun && (narrationDurationSeconds < 480 || narrationDurationSeconds > 720)) {
-      throw new Error("Long-form narration duration is " + Math.round(narrationDurationSeconds) + " seconds. Target is 480–720 seconds (8–12 minutes). Existing case audio is cached; rerun after adjusting case narration or clip selection.");
+    if (!dryRun && (narrationDurationSeconds + 4 < 480 || narrationDurationSeconds + 4 > 720)) {
+      throw new Error("Long-form video duration including the 4-second cold open is " + Math.round(narrationDurationSeconds + 4) + " seconds. Target is 480–720 seconds (8–12 minutes). Existing case audio is cached; rerun after adjusting case narration or clip selection.");
     }
     const subtitlePath = path.join(staging, "survival-subtitles.srt");
     fs.writeFileSync(subtitlePath, subtitleSrt, "utf8");
@@ -2140,7 +2140,7 @@ app.whenReady().then(() => {
     db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
     db.prepare("UPDATE project_qc SET approved_video_path='',approved_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").run(projectId);
     emitMomentProgress(projectId, { status: "survival_complete", message: (dryRun ? "3-clip dry run" : "Survival Audit long-form") + " render ပြီးပါပြီ။" });
-    return { output_path: outputPath, audio_path: longAudio, subtitle_srt: subtitleSrt, script_text: scriptText, case_count: audits.length, cached_cases: cacheHits, duration_seconds: narrationDurationSeconds, dry_run: dryRun, target_duration_ok: narrationDurationSeconds >= 480 && narrationDurationSeconds <= 720, audit_summary: audits.map(item => ({ clip_id: item.clipId, punishment_score: item.audit.punishment_score, verdict_tag: item.audit.verdict_tag, survival_before_pct: item.audit.survival_before_pct, survival_after_pct: item.audit.survival_after_pct, cached: item.cached })) };
+    return { output_path: outputPath, audio_path: longAudio, subtitle_srt: subtitleSrt, script_text: scriptText, case_count: audits.length, cached_cases: cacheHits, duration_seconds: narrationDurationSeconds + 4, dry_run: dryRun, target_duration_ok: narrationDurationSeconds + 4 >= 480 && narrationDurationSeconds + 4 <= 720, audit_summary: audits.map(item => ({ clip_id: item.clipId, punishment_score: item.audit.punishment_score, verdict_tag: item.audit.verdict_tag, survival_before_pct: item.audit.survival_before_pct, survival_after_pct: item.audit.survival_after_pct, cached: item.cached })) };
   });
 
   ipcMain.handle("projects:visuals:add", async (_event, projectId) => {
