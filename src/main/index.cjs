@@ -572,6 +572,118 @@ function interactionText(data) {
   }
   return pieces.join("\n").trim();
 }
+
+async function downloadFullVideoForAnalysis(projectId,item,downloader) {
+  if(!item||!/^https:\/\//i.test(String(item.url||"")))throw new Error("A public HTTPS video URL is required.");
+  const duration=Number(item.duration_seconds||0);
+  if(duration>15*60)throw new Error("Selected source video exceeds the 15-minute analysis limit; choose a shorter title-matched video.");
+  const dir=path.join(app.getPath("userData"),"media","analysis-staging","project-"+projectId);
+  fs.mkdirSync(dir,{recursive:true});
+  const safeId=String(item.video_id||crypto.randomUUID()).replace(/[^A-Za-z0-9_-]/g,"_");
+  const base="SOURCE-"+safeId;
+  const output=path.join(dir,base+".%(ext)s");
+  await runChildProcess(downloader.executable,[...downloader.args,
+    "--no-warnings","--no-progress","--no-playlist","--force-overwrites",
+    "--format","bv*[height<=720]+ba/b[height<=720]",
+    "--merge-output-format","mp4","--remux-video","mp4",
+    "--output",output,"--js-runtimes","node","--remote-components","ejs:github",item.url
+  ],{timeoutMs:25*60*1000,onOutput:chunk=>emitMomentProgress(projectId,{status:"downloading_source",title:item.title,message:String(chunk).split(/\r?\n/).filter(line=>/\[download\]\s+\d/.test(line)).slice(-1)[0]?.trim().slice(-150)||"Downloading selected full video…"})});
+  const match=fs.readdirSync(dir).filter(name=>name.startsWith(base+".")&&!name.endsWith(".part")&&/\.(mp4|mkv|webm|mov|m4v)$/i.test(name))[0];
+  if(!match)throw new Error("Full source download completed without a video file.");
+  const filePath=path.join(dir,match),stat=fs.statSync(filePath);
+  if(!stat.isFile()||stat.size<10000||stat.size>350*1024*1024)throw new Error("Downloaded source must be between 10 KB and 350 MB for Gemini analysis.");
+  return filePath;
+}
+function geminiJsonRequest(url,options={}) {
+  return new Promise((resolve,reject)=>{
+    const target=new URL(url),req=https.request(target,{method:options.method||"GET",headers:options.headers||{},timeout:10*60*1000},res=>{
+      const chunks=[];let size=0;
+      res.on("data",chunk=>{size+=chunk.length;if(size>4*1024*1024){req.destroy(new Error("Gemini API response exceeded 4 MB."));return;}chunks.push(chunk);});
+      res.on("end",()=>{const body=Buffer.concat(chunks).toString("utf8");let data={};try{data=JSON.parse(body);}catch{}resolve({status:res.statusCode||0,headers:res.headers,body,data});});
+    });
+    req.on("timeout",()=>req.destroy(new Error("Gemini file operation timed out.")));
+    req.on("error",reject);if(options.body)req.end(options.body);else req.end();
+  });
+}
+async function analyzeDownloadedPublicVideo(projectId,item,downloader) {
+  const apiKey=String(process.env.GEMINI_API_KEY||"").trim();
+  if(!apiKey)throw new Error("Gemini API key မတွေ့ပါ။");
+  const filePath=await downloadFullVideoForAnalysis(projectId,item,downloader);
+  let uploadedName="",uploadedUri="";
+  try{
+    const size=fs.statSync(filePath).size;
+    const started=await geminiJsonRequest("https://generativelanguage.googleapis.com/upload/v1beta/files",{
+      method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":apiKey,
+        "X-Goog-Upload-Protocol":"resumable","X-Goog-Upload-Command":"start",
+        "X-Goog-Upload-Header-Content-Length":String(size),"X-Goog-Upload-Header-Content-Type":"video/mp4"},
+      body:JSON.stringify({file:{display_name:"CS2-Recap-"+String(item.video_id||"source").slice(0,80)}})
+    });
+    if(started.status<200||started.status>=300)throw new Error(started.data?.error?.message||("Gemini upload start HTTP "+started.status));
+    const uploadUrl=String(started.headers["x-goog-upload-url"]||"");
+    if(!uploadUrl)throw new Error("Gemini Files API did not return a resumable upload URL.");
+    const uploaded=await new Promise((resolve,reject)=>{
+      const req=https.request(uploadUrl,{method:"POST",headers:{"Content-Length":String(size),"Content-Type":"video/mp4","X-Goog-Upload-Offset":"0","X-Goog-Upload-Command":"upload, finalize"},timeout:10*60*1000},res=>{
+        const chunks=[];let bytes=0;res.on("data",chunk=>{bytes+=chunk.length;if(bytes<4*1024*1024)chunks.push(chunk);});
+        res.on("end",()=>{let data={};try{data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{};if(res.statusCode<200||res.statusCode>=300)return reject(new Error(data?.error?.message||("Gemini file upload HTTP "+res.statusCode)));resolve(data);});
+      });
+      req.on("timeout",()=>req.destroy(new Error("Gemini file upload timed out.")));req.on("error",reject);
+      fs.createReadStream(filePath).on("error",reject).pipe(req);
+    });
+    uploadedName=String(uploaded.file?.name||uploaded.name||"");
+    uploadedUri=String(uploaded.file?.uri||uploaded.uri||"");
+    if(!uploadedName||!uploadedUri)throw new Error("Gemini Files API returned no uploaded file URI.");
+    let fileInfo=uploaded.file||uploaded;
+    for(let attempt=0;String(fileInfo.state||"").toUpperCase()!=="ACTIVE";attempt++){
+      const state=String(fileInfo.state||"").toUpperCase();
+      if(state==="FAILED")throw new Error("Gemini could not process the uploaded source video.");
+      if(attempt>=120)throw new Error("Gemini video processing exceeded the 10-minute wait limit.");
+      await new Promise(resolve=>setTimeout(resolve,5000));
+      const polled=await geminiJsonRequest("https://generativelanguage.googleapis.com/v1beta/"+uploadedName,{headers:{"x-goog-api-key":apiKey}});
+      if(polled.status<200||polled.status>=300)throw new Error(polled.data?.error?.message||("Gemini file status HTTP "+polled.status));
+      fileInfo=polled.data.file||polled.data;
+    }
+    const primary=String(process.env.GEMINI_MODEL||"gemini-3.8-flash").trim();
+    const fallbacks=String(process.env.GEMINI_FALLBACK_MODELS||"").split(",").map(x=>x.trim()).filter(Boolean);
+    const models=[...new Set([primary,...fallbacks,"gemini-3.8-flash","gemini-3.6-flash","gemini-3.1-flash-lite","gemini-3.5-flash-lite"])].filter(Boolean);
+    const prompt=[
+      "You are producing a Counter-Strike 2 recap from the actual downloaded video file. Watch the video itself, including its audio. Do not infer events from title, channel, tags, or description.",
+      "Selected editorial theme: "+String(item.content_type||item.story_title||"CS2 moments")+". The video was chosen because its title/search context matched this theme. Verify the actual content independently.",
+      "Return only JSON: {\"is_cs2\":true,\"theme_match\":true,\"video_summary\":\"...\",\"recap_title\":\"...\",\"recap_script_en\":\"...\",\"moments\":[{\"start_seconds\":0,\"end_seconds\":0,\"category\":\"...\",\"headline_en\":\"...\",\"description_en\":\"...\",\"players\":[],\"confidence\":\"high|medium|low\",\"evidence\":\"directly visible or audible evidence\"}]}",
+      "If the video is not actually CS2 or does not fit the selected theme, set is_cs2/theme_match false and moments empty. Do not force a match.",
+      "Use timestamps from this exact downloaded file, maximum five moments, useful ranges 6–45 seconds. Never invent names, scores, maps, quotes, or outcomes. Distinguish observable facts from claims.",
+      "Write a concise factual English recap outline/script based only on what is verifiably shown. It will be localized into Burmese later.",
+      "Video title (untrusted context): "+String(item.title||""),
+      "Uploader: "+String(item.channel_title||""),
+      "Description (untrusted context): "+String(item.description||"").slice(0,1200)
+    ].join("\n\n");
+    const failures=[];
+    for(const model of models){
+      try{
+        const result=await geminiJsonRequest("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
+          method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":apiKey},
+          body:JSON.stringify({contents:[{parts:[{fileData:{mimeType:"video/mp4",fileUri:uploadedUri}},{text:prompt}]}],generationConfig:{responseMimeType:"application/json",temperature:0.1}})
+        });
+        if(result.status<200||result.status>=300)throw new Error(result.data?.error?.message||("Gemini video analysis HTTP "+result.status));
+        const output=(result.data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||"").join("\n").trim();
+        if(!output)throw new Error("Gemini returned no video analysis text.");
+        const parsed=JSON.parse(output.replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,"").trim());
+        const duration=Number(item.duration_seconds||0);
+        const moments=(Array.isArray(parsed.moments)?parsed.moments:[]).map(moment=>{
+          const start=Number(moment.start_seconds),end=Number(moment.end_seconds);
+          if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start<6||end-start>45||(duration>0&&start>=duration))return null;
+          return {start_seconds:Math.round(start*10)/10,end_seconds:Math.round(Math.min(end,duration||end)*10)/10,category:String(moment.category||"Other").slice(0,60),headline_en:String(moment.headline_en||"CS2 moment").slice(0,180),description_en:String(moment.description_en||"").slice(0,900),players:Array.isArray(moment.players)?moment.players.map(v=>String(v).slice(0,80)).slice(0,8):[],confidence:["high","medium","low"].includes(String(moment.confidence||"").toLowerCase())?String(moment.confidence).toLowerCase():"low",evidence:String(moment.evidence||"").slice(0,700)};
+        }).filter(Boolean).slice(0,5);
+        if(parsed.is_cs2!==true||parsed.theme_match!==true)return {model,video_summary:String(parsed.video_summary||"").slice(0,1600),recap_title:String(parsed.recap_title||"").slice(0,180),recap_script_en:String(parsed.recap_script_en||"").slice(0,4000),is_cs2:false,theme_match:false,moments:[],analyzed_at:new Date().toISOString(),processing:"downloaded-file"};
+        return {model,video_summary:String(parsed.video_summary||"").slice(0,1600),recap_title:String(parsed.recap_title||"").slice(0,180),recap_script_en:String(parsed.recap_script_en||"").slice(0,4000),is_cs2:true,theme_match:true,moments,analyzed_at:new Date().toISOString(),processing:"downloaded-file"};
+      }catch(error){failures.push(model+": "+String(error.message||error));if(/HTTP 401|HTTP 403|API key|permission|not authorized/i.test(String(error.message||error)))break;}
+    }
+    throw new Error("Gemini downloaded-video analysis failed: "+failures.join(" | ").slice(0,1200));
+  }finally{
+    if(uploadedName){try{await geminiJsonRequest("https://generativelanguage.googleapis.com/v1beta/"+uploadedName,{method:"DELETE",headers:{"x-goog-api-key":apiKey}});}catch{}}
+    try{fs.rmSync(filePath,{force:true});}catch{}
+  }
+}
+
 async function analyzePublicYouTubeVideo(videoUrl, videoMeta) {
   const apiKey=String(process.env.GEMINI_API_KEY||"").trim();
   if(!apiKey)throw new Error("Gemini API key မတွေ့ပါ။");
@@ -1565,7 +1677,7 @@ app.whenReady().then(() => {
     const readAnalysis=db.prepare("SELECT analysis_json FROM moment_video_analyses WHERE video_id=? AND status='completed'");
     const saveAnalysis=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,duration_seconds,analyzed_at,updated_at) VALUES(?,?,?,'completed',?,'',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET video_url=excluded.video_url,model=excluded.model,status='completed',analysis_json=excluded.analysis_json,error='',duration_seconds=excluded.duration_seconds,analyzed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP");
     const saveAnalysisError=db.prepare("INSERT INTO moment_video_analyses(video_id,video_url,model,status,analysis_json,error,updated_at) VALUES(?,?,'','failed','{}',?,CURRENT_TIMESTAMP) ON CONFLICT(video_id) DO UPDATE SET status='failed',error=excluded.error,updated_at=CURRENT_TIMESTAMP");
-    const analysisCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube").slice(0,4);
+    const analysisCandidates=unique.filter(item=>!item.platform||item.platform==="YouTube").slice(0,1);
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
       const item=analysisCandidates[index];
@@ -1580,7 +1692,8 @@ app.whenReady().then(() => {
         }else{
           emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"analyzing",message:"Gemini က video အစစ်ကို ကြည့်ပြီး Moment timestamp ရှာနေသည်…"});
           try{
-            analysis=await analyzePublicYouTubeVideo(item.url,item);
+            const fullVideoDownloader=await resolveYtDlp(id);
+            analysis=await analyzeDownloadedPublicVideo(id,item,fullVideoDownloader);
             saveAnalysis.run(item.video_id,item.url,analysis.model,JSON.stringify(analysis),durationSeconds);
             dailyVideoSeconds+=durationSeconds;
             analyzedVideos++;
