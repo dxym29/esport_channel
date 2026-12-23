@@ -31,6 +31,26 @@
     { "term": "rotation", "spoken": "rotation", "preserve": true },
     { "term": "retake", "spoken": "retake", "preserve": true },
     { "term": "entry frag", "spoken": "entry frag", "preserve": true },
-    { "term": "anchor", "spoken": "anchor", "preserve": true }
+    { "term": "anchor", "spoken": "anchor", "preserve": true },
+    { "term": "donk", "spoken": "donk", "preserve": true },
+    { "term": "ZywOo", "spoken": "ZywOo", "preserve": true },
+    { "term": "m0NESY", "spoken": "m0NESY", "preserve": true },
+    { "term": "s1mple", "spoken": "s1mple", "preserve": true },
+    { "term": "NiKo", "spoken": "NiKo", "preserve": true },
+    { "term": "ropz", "spoken": "ropz", "preserve": true },
+    { "term": "frozen", "spoken": "frozen", "preserve": true },
+    { "term": "device", "spoken": "device", "preserve": true },
+    { "term": "jL", "spoken": "jL", "preserve": true },
+    { "term": "b1t", "spoken": "b1t", "preserve": true },
+    { "term": "XANTARES", "spoken": "XANTARES", "preserve": true },
+    { "term": "rain", "spoken": "rain", "preserve": true },
+    { "term": "broky", "spoken": "broky", "preserve": true },
+    { "term": "Twistzz", "spoken": "Twistzz", "preserve": true },
+    { "term": "EliGE", "spoken": "EliGE", "preserve": true },
+    { "term": "sh1ro", "spoken": "sh1ro", "preserve": true },
+    { "term": "w0nderful", "spoken": "w0nderful", "preserve": true },
+    { "term": "iM", "spoken": "iM", "preserve": true },
+    { "term": "apEX", "spoken": "apEX", "preserve": true },
+    { "term": "karrigan", "spoken": "karrigan", "preserve": true }
   ]
 }
