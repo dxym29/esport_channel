@@ -7,6 +7,7 @@ const crypto = require("node:crypto");
 const zlib = require("node:zlib");
 const { spawn } = require("node:child_process");
 const Database = require("better-sqlite3");
+const { discoverTwitchCS2Clips } = require("./twitch-discovery.cjs");
 
 let mainWindow;
 let db;
@@ -1520,7 +1521,8 @@ app.whenReady().then(() => {
     const id=Number(projectId);
     if(!Number.isSafeInteger(id)||id<1||!db.prepare("SELECT id FROM projects WHERE id=?").get(id)) throw new Error("Project not found.");
     const apiKey=String(process.env.YOUTUBE_API_KEY||"").trim();
-    if(!apiKey) throw new Error("YOUTUBE_API_KEY မရှိသေးပါ။ YouTube Data API v3 ကို Enable လုပ်ထားသော Google API key ကို project .env ထဲတွင် ထည့်ပါ။");
+    const twitchConfigured=Boolean(String(process.env.TWITCH_CLIENT_ID||"").trim()&&String(process.env.TWITCH_CLIENT_SECRET||"").trim());
+    if(!apiKey&&!twitchConfigured) throw new Error("YouTube သို့မဟုတ် Twitch source credentials မရှိသေးပါ။ Project .env ကို စစ်ပါ။");
     const categories=[
       {key:"moment_clutch",label:"Clutch & Ace",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 insane clutch 1v3 1v4 1v5 ace pro match"},
       {key:"moment_bestplay",label:"Best Plays & Multi-kills",kind:"Gameplay Moment",query:"CS2 Counter Strike 2 best plays insane multi kill highlight pro"},
@@ -1534,7 +1536,7 @@ app.whenReady().then(() => {
     const saveCache=db.prepare(`INSERT INTO project_video_discovery_cache(project_id,category_key,query_text,items_json,fetched_at)
       VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(project_id,category_key) DO UPDATE SET query_text=excluded.query_text,items_json=excluded.items_json,fetched_at=CURRENT_TIMESTAMP`);
     const results=[];let failed=0,cacheHits=0;
-    for(const category of categories){
+    for(const category of (apiKey?categories:[])){
       const saved=cached.get(id,category.key+"-public-v2");
       if(saved){try{const items=JSON.parse(saved.items_json||"[]");if(Array.isArray(items)){results.push(...items);cacheHits++;continue;}}catch{}}
       const endpoint=new URL("https://www.googleapis.com/youtube/v3/search");
@@ -1566,8 +1568,21 @@ app.whenReady().then(() => {
         if(stale){try{const items=JSON.parse(stale.items_json||"[]");if(Array.isArray(items))results.push(...items);}catch{}}
       }
     }
+    let twitchFailed=0,twitchFound=0;
+    if(twitchConfigured){
+      try{
+        emitMomentProgress(id,{status:"searching_twitch",message:"Twitch public CS2 Clips ကိုရှာဖွေနေသည်…"});
+        const twitch=await discoverTwitchCS2Clips();
+        results.push(...twitch.items);twitchFound=twitch.items.length;
+        if(twitch.items.length){
+          const sourceName="Twitch CS2 Public Clips";
+          let source=db.prepare("SELECT id FROM sources WHERE name=? AND url=? LIMIT 1").get(sourceName,"https://www.twitch.tv/");
+          if(!source){const inserted=db.prepare("INSERT INTO sources(name,source_type,url,notes,status) VALUES(?,?,?,?, 'active')").run(sourceName,"Video Discovery","https://www.twitch.tv/","Public Twitch Counter-Strike clips discovered via Helix API; metadata matching only, human review required.");source={id:Number(inserted.lastInsertRowid)};}
+        }
+      }catch(error){twitchFailed++;console.warn("Twitch CS2 clip discovery failed:",error.message);}
+    }
     const unique=[...new Map(results.map(item=>[item.video_id,item])).values()];
-    if(unique.length){
+    if(unique.length&&apiKey){
       try{
         const detailUrl=new URL("https://www.googleapis.com/youtube/v3/videos");
         detailUrl.searchParams.set("part","snippet,contentDetails,statistics,status");
@@ -1608,10 +1623,10 @@ app.whenReady().then(() => {
     let dailyVideoSeconds=Number(db.prepare("SELECT COALESCE(SUM(duration_seconds),0) AS n FROM moment_video_analyses WHERE status='completed' AND analyzed_at>=datetime('now','start of day')").get().n);
     for(let index=0;index<analysisCandidates.length;index++){
       const item=analysisCandidates[index];
-      let analysis=null;
+      let analysis=item.platform==="Twitch"&&item.analysis?item.analysis:null;
       const cachedAnalysis=readAnalysis.get(item.video_id);
-      if(cachedAnalysis){try{analysis=JSON.parse(cachedAnalysis.analysis_json||"{}");analysisCacheHits++;}catch{}}
-      if(!analysis){
+      if(!analysis&&cachedAnalysis){try{analysis=JSON.parse(cachedAnalysis.analysis_json||"{}");analysisCacheHits++;}catch{}}
+      if(!analysis&&item.platform!=="Twitch"){
         const durationSeconds=Math.max(0,Number(item.duration_seconds||0));
         if(durationSeconds>0&&dailyVideoSeconds+durationSeconds>8*60*60){
           item.analysis_error="Gemini YouTube video-analysis daily 8-hour allowance reached; metadata retained for a later run.";
@@ -1628,8 +1643,10 @@ app.whenReady().then(() => {
             saveAnalysisError.run(item.video_id,item.url,item.analysis_error);
           }
         }
-      }else{
+      }else if(item.platform!=="Twitch"){
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"cached",message:"ယခင် Gemini video analysis ကို ပြန်သုံးနေသည်။"});
+      }else{
+        emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"metadata_match",message:"Twitch clip caption/title ကိုက်ညီမှုဖြင့် ရွေးထားသည်။ Visual QC လိုအပ်သည်။"});
       }
       if(analysis){
         item.analysis=analysis;
@@ -1712,7 +1729,7 @@ app.whenReady().then(() => {
     }
     const projectStories=db.prepare("SELECT c.*,ps.selection_rank FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id").all(id);
     const projectVisuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
-    return {items:unique,found:unique.length,failed,categories_searched:categories.length,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
+    return {items:unique,found:unique.length,failed:failed+twitchFailed,categories_searched:(apiKey?categories.length:0)+1,twitch_found:twitchFound,twitch_failed:twitchFailed,cache_hits:cacheHits,cache_hours:12,added_to_project:addedToProject,analyzed_videos:analyzedVideos,analysis_cache_hits:analysisCacheHits,moments_detected:momentsDetected,clips_downloaded:clipsDownloaded,clips_reused:clipsReused,clip_download_failed:clipDownloadFailed,human_rights_review_candidates:humanRightsReviewCandidates,project_stories:projectStories,project_visuals:projectVisuals};
   });
 
   ipcMain.handle("projects:visuals:generate-cards", async (_event, projectId) => generateEditorialVisualCards(projectId));
