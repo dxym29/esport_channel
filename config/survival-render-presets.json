@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "default": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "crf": 24,
+    "preset": "veryfast",
+    "threads": 4,
+    "freeze_card_seconds": 2.8,
+    "slow_motion_factor": 0.5,
+    "slow_motion_enabled": true,
+    "crop": null,
+    "masks": [],
+    "subtitle_margin_v": 58
+  },
+  "presets": {
+    "clean_gameplay": {
+      "description": "Keep the full gameplay frame and all HUD information visible.",
+      "crop": null,
+      "masks": []
+    },
+    "hide_sponsor_strip": {
+      "description": "Optional bottom sponsor-strip mask. Coordinates are normalized 0..1; disabled unless explicitly selected.",
+      "crop": null,
+      "masks": [
+        { "x": 0, "y": 0.91, "width": 1, "height": 0.09, "enabled": false, "reason": "Optional sponsor strip only; do not cover HUD." }
+      ]
+    }
+  }
+}
