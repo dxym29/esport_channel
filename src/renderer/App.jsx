@@ -346,7 +346,7 @@ export default function App() {
     setScriptMessage("");setNarrationMessage("");setRenderMessage("");setRenderPath("");
     try{
       try{
-        const discovery=await window.studio.searchProjectVideoSources(selectedProject.id);
+        const discovery=await window.studio.searchProjectVideoSources({projectId:selectedProject.id,theme:recapTheme});
         setVideoSources(discovery.items||[]);
         if(discovery.project_stories)setProjectStories(discovery.project_stories);
         if(discovery.project_visuals)setProjectVisuals(discovery.project_visuals);
