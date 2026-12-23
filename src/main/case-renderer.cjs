@@ -25,7 +25,7 @@ function run(executable, args, timeoutMs = 60 * 60 * 1000) {
 }
 
 function quoteDrawtext(value) {
-  return String(value || "").replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'").replace(/%/g, "\\%").replace(/,/g, "\\,").replace(/\[/g, "\\[").replace(/\]/g, "\\]").replace(/;/g, "\\;");
+  return String(value || "").replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'").replace(/,/g, "\\,").replace(/\[/g, "\\[").replace(/\]/g, "\\]").replace(/;/g, "\\;");
 }
 
 function videoBaseFilter(preset) {
@@ -82,10 +82,10 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
   const base = videoBaseFilter(preset);
   const width = Number(preset.width) || 1920;
   const height = Number(preset.height) || 1080;
-  const freezeLabel = audit.survival_before_pct == null ? "SURVIVAL: UNKNOWN" : "SURVIVAL: " + audit.survival_before_pct + " PERCENT";
+  const freezeLabel = audit.survival_before_pct == null ? "SURVIVAL: UNKNOWN" : "SURVIVAL: " + audit.survival_before_pct + "%";
   const survivalBar = audit.survival_before_pct == null ? "" : ",drawbox=x=iw*0.25:y=ih*0.91:w=iw*0.5:h=ih*0.025:color=white@0.25:t=fill,drawbox=x=iw*0.25:y=ih*0.91:w=iw*0.5*" + (Math.max(0, Math.min(100, Number(audit.survival_before_pct))) / 100) + ":h=ih*0.025:color=0x35d07f:t=fill";
   const punishment = "PUNISHMENT SCORE: " + audit.punishment_score + "/100";
-  const verdict = String(audit.verdict_tag || "UNKNOWN") + " · " + (audit.survival_after_pct == null ? "AFTER UNKNOWN" : "AFTER " + audit.survival_after_pct + " PERCENT");
+  const verdict = String(audit.verdict_tag || "UNKNOWN") + " · " + (audit.survival_after_pct == null ? "AFTER UNKNOWN" : "AFTER " + audit.survival_after_pct + "%");
   await run(ffmpeg, ["-hide_banner", "-y", "-ss", String(freezeAt), "-i", clipPath, "-frames:v", "1", "-vf", base + ",format=rgb24", freezePath], 90000);
   if (!fs.existsSync(freezePath) || fs.statSync(freezePath).size < 1000) throw new Error("Could not extract the freeze frame.");
   const preDuration = Math.max(0.1, freezeAt);
@@ -110,11 +110,11 @@ async function renderSurvivalCase({ ffmpeg, clipPath, audit, narrationPath, audi
     "[0:v]trim=start=0:end=" + preDuration.toFixed(3) + ",setpts=PTS-STARTPTS," + base + "[pre];" +
     "[1:v]trim=duration=" + hold.toFixed(3) + ",setpts=PTS-STARTPTS," + base + survivalBar +
       ",drawbox=x=0:y=ih*0.72:w=iw:h=ih*0.16:color=black@0.72:t=fill" +
-      ",drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='" + quoteDrawtext(freezeLabel) + "':fontcolor=white:fontsize=48:x=(w-text_w)/2:y=h*0.77" +
-      ",drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='DECISION POINT':fontcolor=yellow:fontsize=30:x=(w-text_w)/2:y=h*0.84[hold];" +
+      ",drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='" + quoteDrawtext(freezeLabel) + "':expansion=none:fontcolor=white:fontsize=48:x=(w-text_w)/2:y=h*0.77" +
+      ",drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='DECISION POINT':expansion=none:fontcolor=yellow:fontsize=30:x=(w-text_w)/2:y=h*0.84[hold];" +
     "[0:v]trim=start=" + mistakeAt.toFixed(3) + ":end=" + endAt.toFixed(3) + ",setpts=(PTS-STARTPTS)/" + slow + "," + base + "[post];" +
-    "[2:v]drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='" + quoteDrawtext(punishment) + "':fontcolor=white:fontsize=48:x=(w-text_w)/2:y=h*0.38," +
-      "drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='" + quoteDrawtext(verdict) + "':fontcolor=yellow:fontsize=64:x=(w-text_w)/2:y=h*0.52[card];" +
+    "[2:v]drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='" + quoteDrawtext(punishment) + "':expansion=none:fontcolor=white:fontsize=48:x=(w-text_w)/2:y=h*0.38," +
+      "drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='" + quoteDrawtext(verdict) + "':expansion=none:fontcolor=yellow:fontsize=64:x=(w-text_w)/2:y=h*0.52[card];" +
     "[pre][hold][post][card]concat=n=4:v=1:a=0,format=yuv420p,tpad=stop_mode=clone:stop_duration=0.5,trim=duration=" + videoDuration.toFixed(3) + "[v];" +
     audioFilter,
     "-map", "[v]", "-map", "[a]", "-t", String(Math.max(videoDuration, 1)),
