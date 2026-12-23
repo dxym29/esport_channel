@@ -348,7 +348,7 @@ export default function App() {
       }
       const refreshedStories=await window.studio.listProjectStories(selectedProject.id);
       setProjectStories(refreshedStories||[]);
-      if(!refreshedStories?.length)throw new Error("News သို့မဟုတ် CS2 Moment source မတွေ့သေးပါ။ YOUTUBE_API_KEY သို့မဟုတ် TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET ကို စစ်ပါ။");
+      if(!refreshedStories?.length)throw new Error("News သို့မဟုတ် CS2 Moment source မတွေ့သေးပါ။ YouTube/Twitch credentials (optional) နှင့် Reddit public search connection ကို စစ်ပါ။");
       setAutoProduceMessage("2/6 · Gemini နဲ့ News + Moment မြန်မာ Recap Script ထုတ်နေသည်…");
       const generated=await window.studio.generateProjectScript(selectedProject.id);
       const scriptText=String(generated.script_text||"").trim();
