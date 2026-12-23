@@ -17,6 +17,67 @@ let mainWindow;
 let db;
 const projectEnvKeys = new Set();
 
+function sourcePoolPath(projectId) {
+  return path.join(app.getPath("userData"), "media", "project-" + Number(projectId), "sources_pool.json");
+}
+function readSourcePool(projectId) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(sourcePoolPath(projectId), "utf8"));
+    return { version: 1, updated_at: parsed.updated_at || "", items: Array.isArray(parsed.items) ? parsed.items : [] };
+  } catch { return { version: 1, updated_at: "", items: [] }; }
+}
+function writeSourcePool(projectId, pool) {
+  const file = sourcePoolPath(projectId);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  pool.updated_at = new Date().toISOString();
+  const temp = file + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify(pool, null, 2), "utf8");
+  fs.renameSync(temp, file);
+  return file;
+}
+function mergeSourcePool(projectId, candidates) {
+  const pool = readSourcePool(projectId);
+  const byId = new Map(pool.items.map(item => [String(item.clip_id), item]));
+  for (const candidate of candidates || []) {
+    const clipId = String(candidate.video_id || candidate.clip_id || "").trim();
+    const url = String(candidate.url || "").trim();
+    if (!clipId || !/^https:\/\//i.test(url)) continue;
+    const previous = byId.get(clipId) || {};
+    byId.set(clipId, {
+      ...previous, clip_id: clipId, url,
+      platform: String(candidate.platform || previous.platform || "YouTube"),
+      title: String(candidate.title || previous.title || "").slice(0, 300),
+      channel: String(candidate.channel_title || previous.channel || "").slice(0, 160),
+      duration_seconds: Number(candidate.duration_seconds || previous.duration_seconds || 0),
+      query: String(candidate.query || previous.query || "").slice(0, 300),
+      discovered_at: previous.discovered_at || new Date().toISOString(),
+      status: previous.status || "queued", last_error: previous.last_error || ""
+    });
+  }
+  pool.items = [...byId.values()].sort((a,b) => String(b.discovered_at).localeCompare(String(a.discovered_at))).slice(0, 1500);
+  writeSourcePool(projectId, pool);
+  return pool;
+}
+function updateSourcePoolItem(projectId, clipId, status, patch = {}) {
+  const pool = readSourcePool(projectId);
+  const item = pool.items.find(row => String(row.clip_id) === String(clipId));
+  if (!item) return pool;
+  if (["queued", "audited", "rejected", "used"].includes(status)) item.status = status;
+  Object.assign(item, patch);
+  if (status === "audited") item.audited_at = new Date().toISOString();
+  if (status === "used") item.used_at = new Date().toISOString();
+  writeSourcePool(projectId, pool);
+  return pool;
+}
+function sourcePoolCounts(pool) {
+  const counts = { total: 0, queued: 0, audited: 0, rejected: 0, used: 0 };
+  for (const item of pool.items || []) {
+    counts.total++;
+    if (Object.prototype.hasOwnProperty.call(counts, item.status)) counts[item.status]++;
+  }
+  return counts;
+}
+
 function loadProjectEnv() {
   const envPath = path.join(app.getAppPath(), ".env");
   try {
