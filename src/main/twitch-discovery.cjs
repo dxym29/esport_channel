@@ -35,15 +35,17 @@ async function discoverTwitchCS2Clips() {
   if (!game) return { items: [], configured: true, error: "Twitch Counter-Strike category not found." };
   const clipsUrl = new URL("https://api.twitch.tv/helix/clips");
   clipsUrl.searchParams.set("game_id", game.id); clipsUrl.searchParams.set("first", "100");
-  clipsUrl.searchParams.set("started_at", new Date(Date.now() - 7 * 86400000).toISOString());
+  clipsUrl.searchParams.set("started_at", new Date(Date.now() - 30 * 86400000).toISOString());
   clipsUrl.searchParams.set("ended_at", new Date().toISOString());
   const response = await request(clipsUrl.toString(), { headers });
   const data = JSON.parse(response.body || "{}");
   if (response.status < 200 || response.status >= 300) throw new Error(data.message || "Twitch clips query failed.");
-  const items = (data.data || []).filter(clip => Number(clip.duration) >= 6 && Number(clip.duration) <= 30).map(clip => {
+  const items = (data.data || []).filter(clip => Number(clip.duration) >= 15 && Number(clip.duration) <= 45).map(clip => {
     const duration = Number(clip.duration);
-    return { video_id: "twitch_" + String(clip.id), platform: "Twitch", story_id: null, story_title: "Twitch CS2 Clips", content_type: "Twitch Community Clips", moment_kind: "Gameplay / Community Moment", title: String(clip.title || "CS2 Twitch Clip"), channel_title: String(clip.broadcaster_name || clip.creator_name || "Twitch creator"), description: "Public Twitch clip · " + String(clip.game_name || game.name) + " · creator " + String(clip.creator_name || ""), published_at: String(clip.created_at || ""), thumbnail_url: String(clip.thumbnail_url || ""), duration_seconds: duration, view_count: Number(clip.view_count || 0), like_count: 0, tags: [], youtube_license: "not_applicable", rights_verified: false, license: "Twitch public clip — not rights-cleared; human review required", url: String(clip.url || ""), query: "Twitch Counter-Strike 2 public clips", moment_score: Math.round(Math.min(30, Math.log10(Math.max(1, Number(clip.view_count || 0))) * 5) + 20), analysis: { model: "visual-verification-required", video_summary: "Twitch category/title metadata only. Held out of recap matching until the downloaded video is visually analyzed; do not treat the title as proof of the event.", moments: [], analyzed_at: new Date().toISOString(), processing: "held-pending-visual-verification" } };
-  }).sort((a, b) => b.moment_score - a.moment_score).slice(0, 40);
+    const title = String(clip.title || "CS2 Twitch Clip");
+    const failSignal = /fail|throw|choke|whiff|team.?kill|\\btk\\b|nuke|economy|cringe|silver|misplay|mistake|bad peek|overpeek|clutch/i.test(title);
+    return { video_id: "twitch_" + String(clip.id), platform: "Twitch", story_id: null, story_title: "Twitch CS2 Clips", content_type: "Twitch Community Clips", moment_kind: "Gameplay / Community Moment", title, fail_signal: failSignal, channel_title: String(clip.broadcaster_name || clip.creator_name || "Twitch creator"), description: "Public Twitch clip · " + String(clip.game_name || game.name) + " · creator " + String(clip.creator_name || ""), published_at: String(clip.created_at || ""), thumbnail_url: String(clip.thumbnail_url || ""), duration_seconds: duration, view_count: Number(clip.view_count || 0), like_count: 0, tags: [], youtube_license: "not_applicable", rights_verified: false, license: "Twitch public clip — not rights-cleared; human review required", url: String(clip.url || ""), query: "Twitch Counter-Strike 2 public clips", moment_score: Math.round(Math.min(30, Math.log10(Math.max(1, Number(clip.view_count || 0))) * 5) + (failSignal ? 55 : 8)), analysis: { model: "visual-verification-required", video_summary: "Twitch category/title metadata only. Held out of recap matching until the downloaded video is visually analyzed; do not treat the title as proof of the event.", moments: [], analyzed_at: new Date().toISOString(), processing: "held-pending-visual-verification" } };
+  }).sort((a, b) => b.moment_score - a.moment_score).slice(0, 60);
   return { items, configured: true, game_id: game.id };
 }
 module.exports = { discoverTwitchCS2Clips };
