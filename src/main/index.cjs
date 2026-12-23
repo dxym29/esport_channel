@@ -682,7 +682,7 @@ async function downloadPublicMomentClip(projectId,item,moment,storyCandidateId,d
   if(!item||!/^https:\/\//i.test(String(item.url||"")))throw new Error("A public HTTPS video URL is required. Private or access-controlled sources are not supported.");
   const start=Number(moment?.start_seconds),end=Number(moment?.end_seconds);
   const length=end-start;
-  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||length<6||length>30)throw new Error("Moment duration must be between 6 and 30 seconds.");
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||length<6||length>45)throw new Error("Moment duration must be between 6 and 45 seconds.");
   if(Number(item.duration_seconds)>0&&end>Number(item.duration_seconds)+1)throw new Error("Moment timestamp exceeds the source video duration.");
   const videoDir=path.join(app.getPath("userData"),"media","project-"+projectId,"visuals");
   fs.mkdirSync(videoDir,{recursive:true});
@@ -1714,14 +1714,14 @@ app.whenReady().then(() => {
     for(const item of clipCandidates){
       const eligible=(item.analysis.moments||[]).filter(moment=>{
         const seconds=Number(moment.end_seconds)-Number(moment.start_seconds);
-        return ["high","medium"].includes(String(moment.confidence||"").toLowerCase())&&Number.isFinite(seconds)&&seconds>=6&&seconds<=30;
+        return ["high","medium"].includes(String(moment.confidence||"").toLowerCase())&&Number.isFinite(seconds)&&seconds>=6&&seconds<=45;
       }).sort((a,b)=>({high:2,medium:1}[String(b.confidence||"").toLowerCase()]||0)-({high:2,medium:1}[String(a.confidence||"").toLowerCase()]||0)||((Number(b.end_seconds)-Number(b.start_seconds))-(Number(a.end_seconds)-Number(a.start_seconds))));
       for(const moment of eligible){
         const seconds=Number(moment.end_seconds)-Number(moment.start_seconds);
-        if(clipJobs.length<6&&plannedClipSeconds+seconds<=120){clipJobs.push({item,moment});plannedClipSeconds+=seconds;}
-        if(clipJobs.length>=6||plannedClipSeconds>=120)break;
+        if(clipJobs.length<18&&plannedClipSeconds+seconds<=540){clipJobs.push({item,moment});plannedClipSeconds+=seconds;}
+        if(clipJobs.length>=18||plannedClipSeconds>=540)break;
       }
-      if(clipJobs.length>=6||plannedClipSeconds>=120)break;
+      if(clipJobs.length>=18||plannedClipSeconds>=540)break;
     }
     if(clipJobs.length){
       try{
