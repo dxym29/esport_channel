@@ -334,7 +334,7 @@ export default function App() {
   }
   async function autoProduceProject() {
     if(!selectedProject || autoProduceBusy) return;
-    setAutoProduceBusy(true);setAutoProduceMessage("1/6 · CS2 Moment တွေကို အလိုအလျောက်ရှာဖွေနေသည်…");setMomentProgress(null);
+    setAutoProduceBusy(true);setAutoProduceMessage("1/5 · CS2 Moment တွေကို အလိုအလျောက်ရှာပြီး real video clips download လုပ်နေသည်…");setMomentProgress(null);
     setScriptMessage("");setNarrationMessage("");setRenderMessage("");setRenderPath("");
     try{
       try{
@@ -355,7 +355,7 @@ export default function App() {
       const refreshedStories=await window.studio.listProjectStories(selectedProject.id);
       setProjectStories(refreshedStories||[]);
       if(!refreshedStories?.length)throw new Error("News သို့မဟုတ် CS2 Moment source မတွေ့သေးပါ။ YouTube/Twitch credentials (optional) နှင့် Reddit public search connection ကို စစ်ပါ။");
-      setAutoProduceMessage("2/6 · Gemini နဲ့ News + Moment မြန်မာ Recap Script ထုတ်နေသည်…");
+      setAutoProduceMessage("2/5 · Gemini နဲ့ News + Moment မြန်မာ Recap Script ထုတ်နေသည်…");
       const generated=await window.studio.generateProjectScript(selectedProject.id);
       const scriptText=String(generated.script_text||"").trim();
       if(!scriptText)throw new Error("Gemini က အသုံးပြုနိုင်တဲ့ Script မထုတ်ပေးခဲ့ပါ။");
