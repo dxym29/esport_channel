@@ -2102,9 +2102,16 @@ app.whenReady().then(() => {
         allSubtitleCues.push((allSubtitleCues.length + 1) + "\n" + formatSrtTime(start) + " --> " + formatSrtTime(end) + "\n" + sections[partIndex]);
       }
       const caseDuration = partDurations.reduce((sum, value) => sum + value, 0);
-      const casePath = path.join(exportDir, "case-" + String(index + 1).padStart(2, "0") + "-" + item.clipId + ".mp4");
+      const sourceStat = fs.statSync(item.visual.file_path);
+      const renderSignature = crypto.createHash("sha256").update(JSON.stringify({ source: item.visual.file_path, size: sourceStat.size, mtime: sourceStat.mtimeMs, audit: item.audit, preset, voice })).digest("hex").slice(0, 12);
+      const casePath = path.join(exportDir, "case-" + String(index + 1).padStart(2, "0") + "-" + item.clipId + "-" + renderSignature + ".mp4");
       emitMomentProgress(projectId, { status: "survival_render", index: index + 1, total: audits.length, title: item.visual.original_name, message: "Freeze frame / survival meter / punishment card ကို CPU render လုပ်နေသည်…" });
-      const renderedCase = await renderSurvivalCase({ ffmpeg, clipPath: item.visual.file_path, audit: item.audit, narrationPath: caseAudio, audioDurationSeconds: caseDuration, outputPath: casePath, workDir: caseDir, preset });
+      let renderedCase;
+      if (fs.existsSync(casePath) && fs.statSync(casePath).size > 50000) {
+        renderedCase = { outputPath: casePath, estimatedVideoSeconds: await probeMediaDuration(casePath) || caseDuration };
+      } else {
+        renderedCase = await renderSurvivalCase({ ffmpeg, clipPath: item.visual.file_path, audit: item.audit, narrationPath: caseAudio, audioDurationSeconds: caseDuration, outputPath: casePath, workDir: caseDir, preset });
+      }
       subtitleCursor += Math.max(caseDuration, Number(renderedCase.estimatedVideoSeconds) || 0);
       casePaths.push(casePath);
       caseDurations.push(Number(renderedCase.estimatedVideoSeconds) || caseDuration);
