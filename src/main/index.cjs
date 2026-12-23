@@ -1894,14 +1894,16 @@ app.whenReady().then(() => {
       }
     }
     let gameplayFallback=null,gameplayFallbackError="";
-    try{
-      const downloader=await resolveYtDlp(id);
-      const narrationRow=db.prepare("SELECT audio_path FROM project_scripts WHERE project_id=?").get(id);
-      const requiredDuration=narrationRow?.audio_path&&fs.existsSync(narrationRow.audio_path)?readWavDuration(narrationRow.audio_path):0;
-      gameplayFallback=await ensureGameplayBroll(id,downloader,requiredDuration);
-    }catch(error){
-      gameplayFallbackError=String(error.message||error).slice(0,700);
-      emitMomentProgress(id,{status:"gameplay_fallback_unavailable",message:gameplayFallbackError});
+    if(themeId!=="survival_audit"){
+      try{
+        const downloader=await resolveYtDlp(id);
+        const narrationRow=db.prepare("SELECT audio_path FROM project_scripts WHERE project_id=?").get(id);
+        const requiredDuration=narrationRow?.audio_path&&fs.existsSync(narrationRow.audio_path)?readWavDuration(narrationRow.audio_path):0;
+        gameplayFallback=await ensureGameplayBroll(id,downloader,requiredDuration);
+      }catch(error){
+        gameplayFallbackError=String(error.message||error).slice(0,700);
+        emitMomentProgress(id,{status:"gameplay_fallback_unavailable",message:gameplayFallbackError});
+      }
     }
     const projectStories=db.prepare("SELECT c.*,ps.selection_rank FROM project_story_items ps JOIN story_candidates c ON c.id=ps.story_candidate_id WHERE ps.project_id=? ORDER BY ps.selection_rank,c.id").all(id);
     const projectVisuals=db.prepare("SELECT * FROM project_visuals WHERE project_id=? ORDER BY sort_order,id").all(id);
