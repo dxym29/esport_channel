@@ -1884,7 +1884,7 @@ app.whenReady().then(() => {
       }
       if(analysis){
         item.analysis=analysis;
-        if(analysis.processing==="downloaded-file"&&(analysis.is_cs2!==true||analysis.theme_match!==true||!Array.isArray(analysis.moments)||!analysis.moments.length)) updateSourcePoolItem(id,item.video_id,"rejected",{last_error:"Gemini video analysis did not verify a usable CS2 moment."});
+        if(analysis.processing==="downloaded-file"&&(analysis.is_cs2!==true||analysis.theme_match!==true||!Array.isArray(analysis.moments)||!analysis.moments.length)){updateSourcePoolItem(id,item.video_id,"rejected",{last_error:"Gemini video analysis did not verify a usable CS2 moment."});sourcePoolById.set(String(item.video_id),{status:"rejected"});}
         momentsDetected+=Array.isArray(analysis.moments)?analysis.moments.length:0;
         emitMomentProgress(id,{index:index+1,total:analysisCandidates.length,title:item.title,status:"completed",moments:Array.isArray(analysis.moments)?analysis.moments.length:0,message:"Download လုပ်ထားတဲ့ Video ကို Gemini ကကြည့်ပြီး Theme စစ်ဆေးပြီးပါပြီ။"});
       }else{
